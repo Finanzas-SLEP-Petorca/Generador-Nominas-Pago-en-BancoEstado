@@ -79,7 +79,7 @@ export function renderSaldos() {
   const dif = c.filas.filter(f => f.diferencia).length;
   box.innerHTML = `<div class="kpis">
       <div class="kpi hero"><span class="kpi-t">Saldo disponible</span><b>${money(disponible)}</b><small>${s.cuentas.length} cuentas, al ${esc(fechaHoraTxt(s.fecha))}${c.total.retenciones ? " · retenciones " + money(c.total.retenciones) : ""}</small></div>
-      <div class="kpi"><span class="kpi-t">Por pagar en nóminas</span><b>${money(porPagar)}</b><small>generadas o cargadas que el banco procesa después del reporte</small></div>
+      <div class="kpi"><span class="kpi-t">Por pagar en nóminas</span><b>${money(porPagar)}</b><small>nóminas generadas que aún no se suben al banco (una cargada ya está provisionada)</small></div>
       <div class="kpi"><span class="kpi-t">Saldo libre</span><b class="${disponible - porPagar < 0 ? "neg" : ""}">${pesos(disponible - porPagar)}</b><small>disponible menos lo por pagar</small></div>
     </div>
     <div class="bar" style="margin-top:12px">
@@ -94,7 +94,7 @@ export function renderSaldos() {
       <tbody>${filas}${sin}</tbody>
       <tfoot><tr><td><b>Total</b></td><td class="num"><b>${money(disponible)}</b></td><td class="num">${money(porPagar)}</td><td class="num"><b>${pesos(disponible - porPagar)}</b></td>
         <td class="num">${conPagado ? money(c.filas.reduce((a, f) => a + f.pagado, 0)) : "—"}</td><td class="num">${conAnt ? signo(c.filas.reduce((a, f) => a + (f.variacion || 0), 0)) : "—"}</td><td class="num">${conAnt ? celdaDiferencia(c.filas.reduce((a, f) => a + (f.diferencia || 0), 0)) : "—"}</td></tr></tfoot></table></div>
-    <p class="hint" style="margin-top:8px">${conPagado ? `<b>${c.nominasPagadas} nómina${c.nominasPagadas === 1 ? "" : "s"} o transferencia${c.nominasPagadas === 1 ? "" : "s"}</b> del panel con pago ${periodo === "cuadre" ? `entre el ${esc(fechaHoraTxt(c.desde))} y el ${esc(fechaHoraTxt(s.fecha))}` : periodo === "mes" ? "en el mes, hasta el " + esc(fechaHoraTxt(s.fecha)) : periodo === "anio" ? "en el año, hasta el " + esc(fechaHoraTxt(s.fecha)) : "hasta el " + esc(fechaHoraTxt(s.fecha))}. ` : ""}Pagado: lo que salió en las nóminas y transferencias del panel (una nómina, a las 14:00 de su fecha de pago; una transferencia, a su hora; los rechazos no cuentan). Diferencia = variación del saldo + pagado entre los dos reportes: si no es cero, entró o salió dinero que el panel no registra.</p>`;
+    <p class="hint" style="margin-top:8px">${conPagado ? `<b>${c.nominasPagadas} nómina${c.nominasPagadas === 1 ? "" : "s"} o transferencia${c.nominasPagadas === 1 ? "" : "s"}</b> del panel con pago ${periodo === "cuadre" ? `entre el ${esc(fechaHoraTxt(c.desde))} y el ${esc(fechaHoraTxt(s.fecha))}` : periodo === "mes" ? "en el mes, hasta el " + esc(fechaHoraTxt(s.fecha)) : periodo === "anio" ? "en el año, hasta el " + esc(fechaHoraTxt(s.fecha)) : "hasta el " + esc(fechaHoraTxt(s.fecha))}. ` : ""}Pagado: lo que movieron la cuenta las nóminas y transferencias del panel. Una nómina sale completa al cargarla (BancoEstado provisiona los fondos) y sus rechazos vuelven a las 14:00 de su fecha de pago; un cash no cobrado vuelve al devolverse; una transferencia sale a su hora. Diferencia = variación del saldo + pagado entre los dos reportes: si no es cero, entró o salió dinero que el panel no registra.</p>`;
   $("saldosOrden").onchange = () => { prefs.saldosOrden = $("saldosOrden").value; guardarPrefs(); renderSaldos() };
   $("saldosPeriodo").onchange = () => { prefs.saldosPeriodo = $("saldosPeriodo").value; guardarPrefs(); renderSaldos() };
   $("saldosCuentas").onchange = () => { prefs.saldosCuentas = $("saldosCuentas").checked; guardarPrefs(); renderSaldos() };
@@ -119,10 +119,13 @@ export function htmlSaldosBitacora(fuenteSel) {
   return `<div class="saldosbit"><span class="hint">Saldo libre por fuente al ${esc(fechaHoraTxt(st.saldos[0].fecha))} <a data-go-saldos>ver saldos</a></span><div class="chips">${chips}</div>${det}</div>`;
 }
 
-// Línea para el detalle de una nómina sin pagar: saldo de su fuente.
+// Línea para el detalle de una nómina sin pagar: saldo de su fuente. Una cargada ya está
+// provisionada (el saldo disponible la descuenta); una generada se resta como por pagar.
 export function htmlSaldoNomina(n) {
   const c = cuadreActual(); if (!c) return "";
   const f = c.filas.find(x => x.fuente === n.fuente);
   if (!f) return `<p class="hint" style="margin-top:8px">La fuente ${esc(n.fuente)} no tiene cuentas asignadas en Saldos.</p>`;
-  return `<p class="hint" style="margin-top:8px">Saldo de <b>${esc(n.fuente)}</b> al ${esc(fechaHoraTxt(st.saldos[0].fecha))}: disponible ${money(f.disponible)}, por pagar en nóminas de la fuente ${money(f.porPagar)} · <b class="${f.libre < 0 ? "neg" : ""}">saldo libre ${pesos(f.libre)}</b>${f.libre < 0 ? ` <span class="tag err">no alcanza</span>` : ""}</p>`;
+  const al = esc(fechaHoraTxt(st.saldos[0].fecha));
+  if (n.estado === "cargada") return `<p class="hint" style="margin-top:8px">Saldo de <b>${esc(n.fuente)}</b> al ${al}: disponible ${money(f.disponible)}. Esta nómina ya está cargada: BancoEstado provisiona sus fondos al cargarla, así que ese saldo ya la descuenta.</p>`;
+  return `<p class="hint" style="margin-top:8px">Saldo de <b>${esc(n.fuente)}</b> al ${al}: disponible ${money(f.disponible)}, por pagar en nóminas generadas de la fuente ${money(f.porPagar)} (incluye esta) · <b class="${f.libre < 0 ? "neg" : ""}">saldo libre ${pesos(f.libre)}</b>${f.libre < 0 ? ` <span class="tag err">no alcanza</span>` : ""}</p>`;
 }

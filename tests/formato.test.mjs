@@ -635,36 +635,48 @@ ok("index.html con las versiones de los archivos al día", () => {
     assert.deepEqual(g.sinFuente.map(x => x.cuenta), ["11100000002"]);
     assert.deepEqual(g.total, { disponible: 1600500, contable: 1600500, retenciones: 0 });
   });
-  ok("cuadre de saldos con la bitácora: pagado entre dos reportes, por pagar, saldo libre y diferencia", () => {
+  ok("cuadre de saldos con la bitácora: provisión al cargar, rechazos devueltos al procesar, por pagar, saldo libre y diferencia", () => {
     const cfg = [{ cuenta: "11100000001", fuente: "SEP" }, { cuenta: "11100000002", fuente: "GENERAL" }];
-    const actual = { fecha: "2026-12-29T17:09", cuentas: [{ cuenta: "11100000001", disponible: 700000, contable: 700000, retenciones: 0 }, { cuenta: "11100000002", disponible: 600000, contable: 600000, retenciones: 0 }] };
+    const actual = { fecha: "2026-12-29T17:09", cuentas: [{ cuenta: "11100000001", disponible: 660000, contable: 660000, retenciones: 0 }, { cuenta: "11100000002", disponible: 600000, contable: 600000, retenciones: 0 }] };
     const anterior = { fecha: "2026-12-28T10:00", cuentas: [{ cuenta: "11100000001", disponible: 1000000, contable: 1000000, retenciones: 0 }, { cuenta: "11100000002", disponible: 500000, contable: 500000, retenciones: 0 }] };
-    const pago = (monto, estado) => ({ monto, estado });
+    const pago = (monto, estado, extra = {}) => ({ monto, estado, ...extra });
     const nominas = [
-      { num: 1, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-29", total: 350000, pagos: [pago(300000, "pagado"), pago(50000, "rechazado")] },   // 14:00 del 29: entra
-      { num: 2, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-28", total: 1, pagos: [pago(1, "pagado")] },                                        // 14:00 del 28: entra
-      { num: 3, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-30", total: 80000, pagos: [pago(80000, "pendiente")] },                             // después: por pagar
-      { num: 4, fuente: "SEP", estado: "generada", total: 20000, pagos: [pago(20000, "pendiente")] },
-      { num: 5, fuente: "GENERAL", estado: "anulada", fechaPago: "2026-12-29", total: 9, pagos: [pago(9, "pagado")] },
-      { num: 6, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "9:30", total: 5000, pagos: [pago(5000, "pagado")] },
-      { num: 7, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "18:00", total: 7, pagos: [pago(7, "pagado")] }];
-    assert.equal(Sd.momentoPago(nominas[5]), "2026-12-29T09:30");
+      // Cargada el 28 a las 15:00 (provisiona 350.000) y procesada el 29 a las 14:00 (devuelve el rechazo de 50.000).
+      { num: 1, fuente: "SEP", estado: "cargada", fechaCarga: "2026-12-28", cargadaAt: new Date(2026, 11, 28, 15, 0), fechaPago: "2026-12-29", total: 350000, pagos: [pago(300000, "pagado"), pago(50000, "rechazado")] },
+      // Cargada antes del reporte anterior: ya estaba descontada.
+      { num: 2, fuente: "SEP", estado: "cargada", fechaCarga: "2026-12-27", fechaPago: "2026-12-28", total: 1, pagos: [pago(1, "pagado")] },
+      // Cargada el 29 a las 9:00, se paga el 31: ya provisionada, aunque siga pendiente (no es por pagar).
+      { num: 3, fuente: "SEP", estado: "cargada", fechaCarga: "2026-12-29", cargadaAt: new Date(2026, 11, 29, 9, 0), fechaPago: "2026-12-31", total: 40000, pagos: [pago(40000, "pendiente")] },
+      // Cargada después del reporte, y una generada: por pagar.
+      { num: 4, fuente: "SEP", estado: "cargada", fechaCarga: "2026-12-30", fechaPago: "2026-12-31", total: 80000, pagos: [pago(80000, "pendiente")] },
+      { num: 5, fuente: "SEP", estado: "generada", total: 20000, pagos: [pago(20000, "pendiente")] },
+      { num: 6, fuente: "GENERAL", estado: "anulada", fechaPago: "2026-12-29", total: 9, pagos: [pago(9, "pagado")] },
+      // Pago cash no cobrado, devuelto a la cuenta el 29.
+      { num: 7, tipo: "abonos", fuente: "GENERAL", estado: "cargada", fechaCarga: "2026-12-20", fechaPago: "2026-12-21", total: 5000, pagos: [pago(5000, "pagado", { forma: "29", cobro: "devuelto", cobroFecha: "2026-12-29" })] },
+      { num: 8, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "9:30", total: 5000, pagos: [pago(5000, "pagado")] },
+      { num: 9, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "18:00", total: 7, pagos: [pago(7, "pagado")] }];
+    assert.equal(Sd.momentoSalida(nominas[7]), "2026-12-29T09:30");
+    assert.equal(Sd.momentoSalida(nominas[0]), "2026-12-28T15:00");
+    assert.equal(Sd.momentoSalida({ ...nominas[0], desdeBanco: true }), "2026-12-28T00:00");
     const c = Sd.cuadreSaldos(actual, anterior, nominas, cfg);
     const fila = f => c.filas.find(x => x.fuente === f);
-    assert.deepEqual(["disponible", "anterior", "variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("SEP")[k]), [700000, 1000000, -300000, 300001, 1, 100000, 600000]);
-    assert.deepEqual(["variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("GENERAL")[k]), [100000, 0, 100000, 0, 600000]);   // entró dinero
+    // SEP: 350.000 − 50.000 + 40.000 = 340.000 pagado; el saldo bajó 340.000: cuadra.
+    assert.deepEqual(["disponible", "anterior", "variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("SEP")[k]), [660000, 1000000, -340000, 340000, 0, 100000, 560000]);
+    // GENERAL: entró 100.000; 5.000 los explica el cash devuelto, el resto no.
+    assert.deepEqual(["variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("GENERAL")[k]), [100000, -5000, 95000, 0, 600000]);
     assert.equal(fila("PIE").sinCuenta, true); assert.equal(fila("PIE").pagado, 5000); assert.equal(fila("PIE").diferencia, 5000);
     // Sin reporte anterior no hay cuadre, pero sí por pagar y libre.
     const s1 = Sd.cuadreSaldos(actual, null, nominas, cfg);
-    assert.equal(s1.desde, ""); assert.equal(s1.filas.find(x => x.fuente === "SEP").diferencia, null); assert.equal(s1.filas.find(x => x.fuente === "SEP").libre, 600000);
-    assert.equal(c.nominasPagadas, 3);                                                       // 1, 2 y la transferencia de las 9:30
+    assert.equal(s1.desde, ""); assert.equal(s1.filas.find(x => x.fuente === "SEP").diferencia, null); assert.equal(s1.filas.find(x => x.fuente === "SEP").libre, 560000);
+    assert.equal(c.nominasPagadas, 4);                                                       // 1, 3, el cash devuelto y la transferencia de las 9:30
     // Pagado en el mes / año / todo: solo el total, sin cuadre.
-    const mes = Sd.cuadreSaldos(actual, anterior, [...nominas, { num: 8, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-01", total: 40, pagos: [pago(40, "pagado")] },
-      { num: 9, fuente: "SEP", estado: "cargada", fechaPago: "2026-11-30", total: 9, pagos: [pago(9, "pagado")] }], cfg, "mes");
+    const mes = Sd.cuadreSaldos(actual, anterior, [...nominas, { num: 10, fuente: "SEP", estado: "cargada", fechaCarga: "2026-12-01", fechaPago: "2026-12-02", total: 40, pagos: [pago(40, "pagado")] },
+      { num: 11, fuente: "SEP", estado: "cargada", fechaCarga: "2026-11-30", fechaPago: "2026-12-01", total: 9, pagos: [pago(9, "pagado")] }], cfg, "mes");
     assert.equal(mes.periodo, "mes"); assert.equal(mes.desde, "");
-    assert.equal(mes.filas.find(x => x.fuente === "SEP").pagado, 300041); assert.equal(mes.filas.find(x => x.fuente === "SEP").diferencia, null);
-    const todo = Sd.cuadreSaldos(actual, null, [...nominas, { num: 9, fuente: "SEP", estado: "cargada", fechaPago: "2025-11-30", total: 9, pagos: [pago(9, "pagado")] }], cfg, "todo");
-    assert.equal(todo.filas.find(x => x.fuente === "SEP").pagado, 300010);
+    // En el mes: 1 (300.000 neto), 2 (1), 3 (40.000) y la del 1 de diciembre (40); la cargada el 30 de noviembre no.
+    assert.equal(mes.filas.find(x => x.fuente === "SEP").pagado, 340041); assert.equal(mes.filas.find(x => x.fuente === "SEP").diferencia, null);
+    const todo = Sd.cuadreSaldos(actual, null, [...nominas, { num: 11, fuente: "SEP", estado: "cargada", fechaCarga: "2025-11-30", fechaPago: "2025-12-01", total: 9, pagos: [pago(9, "pagado")] }], cfg, "todo");
+    assert.equal(todo.filas.find(x => x.fuente === "SEP").pagado, 340010);
   });
 }
 

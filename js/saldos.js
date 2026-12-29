@@ -77,27 +77,48 @@ export const idSaldo = fecha => digitos(fecha);
 // de saldos, lo que aún está por pagar y la diferencia con lo que informa el banco.
 // ---------------------------------------------------------------------------
 
-// Momento en que un pago sale de la cuenta, como "AAAA-MM-DDTHH:MM": una nómina se
-// procesa a las 14:00 de su fecha de pago; una transferencia, a su hora (o al inicio del día).
-export const momentoPago = n => {
-  const f = S(n.fechaPago || n.fechaCarga); if (!f) return "";
-  const h = tipoDe(n) === "transferencia" ? (S(n.horaTef).match(/^\d{1,2}:\d{2}/) || ["00:00"])[0].padStart(5, "0") : "14:00";
-  return f.slice(0, 10) + "T" + h;
+// Cómo mueve la cuenta una nómina en BancoEstado: al cargarla (subirla y autorizarla) el banco
+// PROVISIONA el total ("PROVISION FONDOS" en la cartola), así que el saldo disponible ya lo
+// descuenta desde ese momento; al procesarla (14:00 de su fecha de pago) devuelve a la cuenta
+// los pagos rechazados. Un pago cash no cobrado vuelve el día en que se devuelve. Una
+// transferencia sale a su hora.
+const aLocal = t => {
+  const d = t && typeof t.toDate === "function" ? t.toDate() : t && t.seconds ? new Date(t.seconds * 1000) : t instanceof Date ? t : null;
+  if (!d || isNaN(d)) return "";
+  const z = v => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
 };
+// Cuándo sale el dinero: la transferencia, a su hora; la nómina, al cargarla (la hora en que se
+// marcó cargada en el panel si es del mismo día; si no, el inicio del día de carga).
+export const momentoSalida = n => {
+  if (tipoDe(n) === "transferencia") {
+    const f = S(n.fechaPago || n.fechaCarga); if (!f) return "";
+    return f.slice(0, 10) + "T" + (S(n.horaTef).match(/^\d{1,2}:\d{2}/) || ["00:00"])[0].padStart(5, "0");
+  }
+  const f = S(n.fechaCarga || n.fechaPago).slice(0, 10); if (!f) return "";
+  const c = !n.desdeBanco ? aLocal(n.cargadaAt) : "";
+  return c && c.slice(0, 10) === f ? c : f + "T00:00";
+};
+// Cuándo el banco procesa la nómina y devuelve los rechazos: 14:00 de su fecha de pago.
+export const momentoProceso = n => { const f = S(n.fechaPago || n.fechaCarga).slice(0, 10); return f ? f + "T14:00" : "" };
 
-// Pagado por fuente en las nóminas (no anuladas) cuyo pago cae en (desde, hasta]: los pagos
-// pagados (un cash por cobrar ya salió de la cuenta) y los que siguen sin resultado (el banco ya
-// procesó la nómina); los rechazados vuelven a la cuenta y no cuentan.
-export const nominasPagadasEntre = (nominas, desde, hasta) => nominas.filter(n => {
-  if (n.estado !== "cargada") return false;
-  const t = momentoPago(n);
-  return !!t && !(desde && t <= desde) && !(hasta && t > hasta);
-});
+const dentro = (t, desde, hasta) => !!t && !(desde && t <= desde) && !(hasta && t > hasta);
+
+// Nóminas y transferencias (cargadas) que movieron la cuenta en (desde, hasta]: por su salida
+// o por la devolución de sus rechazos o de un cash no cobrado.
+export const nominasPagadasEntre = (nominas, desde, hasta) => nominas.filter(n => n.estado === "cargada" &&
+  (dentro(momentoSalida(n), desde, hasta) || (n.pagos.some(p => p.estado === "rechazado") && dentro(momentoProceso(n), desde, hasta))
+    || n.pagos.some(p => p.cobro === "devuelto" && dentro(S(p.cobroFecha).slice(0, 10) + "T00:00", desde, hasta))));
+
+// Pagado neto por fuente en (desde, hasta]: lo provisionado al cargar (el total de sus pagos),
+// menos los rechazos devueltos al procesarla y los cash no cobrados devueltos.
 export function pagadoPorFuente(nominas, desde, hasta) {
-  const m = new Map();
-  nominasPagadasEntre(nominas, desde, hasta).forEach(n => {
-    const v = n.pagos.filter(p => p.estado !== "rechazado").reduce((a, p) => a + p.monto, 0);
-    if (v) m.set(n.fuente, (m.get(n.fuente) || 0) + v);
+  const m = new Map(), suma = (f, v) => { if (v) m.set(f, (m.get(f) || 0) + v) };
+  nominas.forEach(n => {
+    if (n.estado !== "cargada") return;
+    if (dentro(momentoSalida(n), desde, hasta)) suma(n.fuente, n.pagos.reduce((a, p) => a + p.monto, 0));
+    if (dentro(momentoProceso(n), desde, hasta)) suma(n.fuente, -n.pagos.filter(p => p.estado === "rechazado").reduce((a, p) => a + p.monto, 0));
+    n.pagos.forEach(p => { if (p.cobro === "devuelto" && dentro(S(p.cobroFecha).slice(0, 10) + "T00:00", desde, hasta)) suma(n.fuente, -p.monto) });
   });
   return m;
 }
@@ -110,15 +131,15 @@ export const desdePeriodo = (periodo, actual, anterior) =>
   : periodo === "todo" ? ""
   : anterior ? anterior.fecha : null;
 
-// Por pagar por fuente: lo que todavía no sale de la cuenta según el reporte (`hasta`): nóminas
-// generadas, y pagos pendientes de nóminas cargadas que el banco procesa después del reporte.
+// Por pagar por fuente: lo que el saldo del reporte (`hasta`) todavía no descuenta: nóminas
+// generadas (aún no se suben al banco) y las cargadas después del reporte. Una nómina ya
+// cargada está provisionada: el saldo disponible ya la descontó.
 export function porPagarPorFuente(nominas, hasta = "") {
   const m = new Map();
   nominas.forEach(n => {
     if (n.estado === "anulada" || tipoDe(n) === "transferencia") return;
-    if (n.estado === "cargada" && hasta && momentoPago(n) && momentoPago(n) <= hasta) return;
-    const v = n.estado === "generada" ? n.total : n.pagos.filter(p => p.estado === "pendiente").reduce((a, p) => a + p.monto, 0);
-    if (v) m.set(n.fuente, (m.get(n.fuente) || 0) + v);
+    if (n.estado === "cargada" && !(hasta && momentoSalida(n) > hasta)) return;
+    if (n.total) m.set(n.fuente, (m.get(n.fuente) || 0) + n.total);
   });
   return m;
 }
