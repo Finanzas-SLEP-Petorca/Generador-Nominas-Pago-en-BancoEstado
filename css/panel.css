@@ -163,8 +163,19 @@ tr.clickable{cursor:pointer}
 td.c,th.c{width:34px;text-align:center;padding-right:4px}
 tr.off td{opacity:.45}
 tr.off td.c{opacity:1}
-table.saldos tr.sub td{padding-top:5px;padding-bottom:5px;font-size:12.5px;border-bottom-style:dashed}
-table.saldos tfoot td{border-top:2px solid var(--line-2);border-bottom:0}
+table.saldos tr.fu td{padding-top:11px;padding-bottom:11px}
+table.saldos tr.sub td{padding-top:4px;padding-bottom:4px;font-size:12.5px;border-bottom-style:dashed;background:var(--paper)}
+table.saldos tr.sub td:first-child{padding-left:28px}
+table.saldos tr.sub .cta{color:var(--ink)}
+table.saldos tfoot td{border-top:2px solid var(--line-2);border-bottom:0;padding-top:11px}
+.neg{color:var(--err)}
+.saldosbit{margin:12px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+.saldosbit .chips{margin-top:8px}
+.saldosbit a{color:var(--accent);cursor:pointer;font-weight:700;margin-left:6px;text-decoration:underline}
+button.chip{cursor:pointer;padding:4px 12px;font-family:inherit}
+button.chip b{font-variant-numeric:tabular-nums}
+button.chip.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+button.chip.neg b{color:var(--err)}
 td select.inl{padding:4px 8px;font-size:13px;width:auto;background:var(--surface-2)}
 td input.inl{padding:4px 8px;font-size:13px;width:190px;background:var(--surface-2)}
 .ftab{font-variant-numeric:tabular-nums}

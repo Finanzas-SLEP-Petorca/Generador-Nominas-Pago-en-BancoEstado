@@ -10,6 +10,7 @@ import { st, aFecha, suscribirHistorial, cargarNomina, guardarCarga, deshacerCar
 import { leerArchivoBanco, repartir } from "../conciliar.js";
 import { nominaDesdeReporte, sinFolio, planFolios } from "../registrar.js";
 import { cruzarMisNominas, barridoHojas, CATEGORIAS } from "../barrido.js";
+import { htmlSaldosBitacora, htmlSaldoNomina } from "./saldos.js";
 import { $, esc, toast, accion, descargar, prefs, guardarPrefs, mensajeError, go } from "./comun.js";
 import { fechaHora } from "./paso1.js";
 
@@ -124,7 +125,12 @@ export function renderBit() {
   const fil = $("bitFiltro"); fil.hidden = !bitView;
   if (bitView) fil.innerHTML = `Mostrando solo <b>${esc(TARJETAS.find(c => c[0] === bitView)[1].toLowerCase())}</b>. <button class="btn small" data-vertodas>Ver todas</button>`;
   $("bitStats").querySelectorAll(".stat").forEach(b => b.onclick = () => { bitView = bitView === b.dataset.k ? "" : b.dataset.k; renderBit() });
-  const fus = [...new Set(nominas.map(n => n.fuente))];
+  // Saldo libre de cada fuente (último reporte de saldos): un clic filtra la bitácora por esa fuente.
+  $("bitSaldos").innerHTML = htmlSaldosBitacora(prefs.bitFuente);
+  $("bitSaldos").querySelectorAll("[data-sfuente]").forEach(b => b.onclick = () => { prefs.bitFuente = prefs.bitFuente === b.dataset.sfuente ? "*" : b.dataset.sfuente; guardarPrefs(); renderBit() });
+  const irSaldos = $("bitSaldos").querySelector("[data-go-saldos]"); if (irSaldos) irSaldos.onclick = () => go(7);
+  // La fuente elegida (también desde la franja de saldos) aparece aunque aún no tenga nóminas.
+  const fus = [...new Set([...nominas.map(n => n.fuente), ...(prefs.bitFuente && prefs.bitFuente !== "*" ? [prefs.bitFuente] : [])])];
   $("hFuente").innerHTML = `<option value="*">Todas</option>` + fus.map(f => `<option value="${esc(f)}"${f === prefs.bitFuente ? " selected" : ""}>${esc(f)}</option>`).join("");
   const q = S($("hSearch").value).toLowerCase(), qr = normRut(q), qd = q.replace(/\D/g, ""), qdc = normDcQ(q);
   // DC: "dc 54", "DC54" o "54" encuentran el documento con DC "DC 54".
@@ -406,6 +412,7 @@ function renderNomDetail() {
       <select id="nConvSel">${conveniosDe(n).map(c => `<option value="${esc(c)}"${c === convenioDe(n) ? " selected" : ""}>${esc(c)}</option>`).join("")}<option value="__otro"${convenioDe(n) ? "" : " selected"}>${conveniosDe(n).length ? "Otro… (escribirlo)" : "Escribir el convenio…"}</option></select>
       <input id="nConvenio" value="${esc(convenioDe(n))}" placeholder="Ej. el que aparece en “Convenio” del Detalle del banco" autocomplete="off" ${convenioDe(n) ? "hidden" : ""} style="margin-top:6px"></label>` : ""}
   </div>
+  ${!tef && (n.estado === "generada" || (cargada && pend)) ? htmlSaldoNomina(n) : ""}
   ${due ? `<p class="hint" style="margin-top:8px">Resultado del banco disponible desde el ${fmtDue(due)} (${n.fechaPago ? "14:00 del día de pago de la nómina; si cae en día no hábil, del hábil siguiente" : "día hábil siguiente a la carga"}; considera los feriados de Configuración).</p>` : ""}
   ${!anul && sinFolio(n) ? `<p class="hint" style="margin-top:8px"><span class="tag wrn">${sinFolio(n)} pago${sinFolio(n) > 1 ? "s" : ""} sin folio</span> El banco no informó sus documentos. Importa los documentos como pendientes (paso 1 o 2, <b>Importar archivo</b>) y pulsa <b>Completar folios</b>: se toman los del mismo proveedor que suman el monto de cada pago.</p>` : ""}
   <div class="row">

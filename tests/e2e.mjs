@@ -1011,14 +1011,29 @@ try {
     await esperar(A, () => /Saldos actualizados al 29\/12\/2026 17:09: 3 cuentas, disponible \$1\.600\.500/.test(document.getElementById("toast").textContent));
     await esperar(A, () => /Saldos al 29\/12\/2026 17:09/.test(document.getElementById("saldosInfo").textContent));
     assert.match(await A.textContent("#saldosVista .kpi.hero"), /\$1\.600\.500/);
-    assert.match(await A.textContent("#saldosVista"), /Sin fuente asignada3 cuentas/);
+    assert.equal(await A.$$eval("#saldosVista tbody tr.sub", t => t.length), 3);            // las tres sin fuente, con su lista
     await A.selectOption('[data-sfu="11100000001"]', "SEP");
-    await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr")].some(tr => /^SEP1 cuenta\$1\.000\.000/.test(tr.textContent)));
-    assert.match(await A.textContent("#saldosVista"), /Sin fuente asignada2 cuentas/);
+    await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr.fu")].some(tr => /^SEP\s*\$1\.000\.000/.test(tr.textContent)));
+    assert.equal(await A.$$eval("#saldosVista tbody tr.sub", t => t.length), 2);
+    // Una cuenta mal asignada se corrige: con "Ver cuentas" cada cuenta trae su lista de fuente.
+    await A.check("#saldosCuentas");
+    await esperar(A, () => document.querySelector('[data-sfu="11100000001"]')?.value === "SEP");
+    await A.selectOption('[data-sfu="11100000001"]', "PIE");
+    await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr.fu")].some(tr => /^PIE\s*\$1\.000\.000/.test(tr.textContent)));
+    await A.selectOption("#saldosOrden", "menor");
+    await esperar(A, () => document.getElementById("saldosOrden")?.value === "menor");           // se recuerda al volver a dibujar
     await (await A.$("#p7 .card")).screenshot({ path: AQUI + "saldos.png" });
     await A.setInputFiles("#fSaldos", xls);                                              // el mismo reporte no se carga dos veces
     await esperar(A, () => /ya estaban cargados/.test(document.getElementById("toast").textContent));
-    log("saldos: Saldos Consolidados del banco por fuente, con su fecha y hora; asignar la fuente de una cuenta la deja en Configuración");
+    // En la bitácora: el saldo libre por fuente; un clic filtra por esa fuente.
+    await A.click('.steps button[data-step="4"]');
+    await esperar(A, () => /Saldo libre por fuente al 29\/12\/2026 17:09/.test(document.getElementById("bitSaldos").textContent));
+    await A.click('#bitSaldos [data-sfuente="PIE"]');
+    await esperar(A, () => document.getElementById("hFuente").value === "PIE" && /PIE: disponible \$1\.000\.000/.test(document.getElementById("bitSaldos").textContent));
+    await (await A.$("#bitSaldos")).screenshot({ path: AQUI + "bitacora_saldos.png" });
+    await A.click('#bitSaldos [data-sfuente="PIE"]');
+    await esperar(A, () => document.getElementById("hFuente").value === "*");
+    log("saldos: Saldos Consolidados del banco por fuente, con su fecha y hora; la fuente de una cuenta se asigna y se corrige; en la bitácora, el saldo libre por fuente");
   }
   await A.click('.steps button[data-step="4"]');
   const M = await panel(USUARIO, true); await listo(M);

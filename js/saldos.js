@@ -3,7 +3,7 @@
 // agrupa por fuente de financiamiento según las cuentas de Configuración.
 // Funciones puras (sin DOM ni Firestore), se prueban en Node (tests/formato.test.mjs).
 
-import { S, parseMonto } from "./formato.js";
+import { S, parseMonto, tipoDe } from "./formato.js";
 
 const llave = v => S(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[º°]/g, "").replace(/\s+/g, " ").trim();
 const monto = v => typeof v === "number" ? Math.round(v) : (parseMonto(v) || 0);
@@ -71,3 +71,62 @@ export function saldosPorFuente(saldo, cuentasConfig = []) {
 
 // Id del documento en Firestore: la fecha y hora del reporte (un mismo reporte no se guarda dos veces).
 export const idSaldo = fecha => digitos(fecha);
+
+// ---------------------------------------------------------------------------
+// Cuadre con la bitácora: lo pagado en las nóminas del panel entre dos reportes
+// de saldos, lo que aún está por pagar y la diferencia con lo que informa el banco.
+// ---------------------------------------------------------------------------
+
+// Momento en que un pago sale de la cuenta, como "AAAA-MM-DDTHH:MM": una nómina se
+// procesa a las 14:00 de su fecha de pago; una transferencia, a su hora (o al inicio del día).
+export const momentoPago = n => {
+  const f = S(n.fechaPago || n.fechaCarga); if (!f) return "";
+  const h = tipoDe(n) === "transferencia" ? (S(n.horaTef).match(/^\d{1,2}:\d{2}/) || ["00:00"])[0].padStart(5, "0") : "14:00";
+  return f.slice(0, 10) + "T" + h;
+};
+
+// Pagado por fuente en las nóminas (no anuladas) cuyo pago cae en (desde, hasta]: los pagos
+// pagados (un cash por cobrar ya salió de la cuenta) y los que siguen sin resultado (el banco ya
+// procesó la nómina); los rechazados vuelven a la cuenta y no cuentan.
+export function pagadoPorFuente(nominas, desde, hasta) {
+  const m = new Map();
+  nominas.forEach(n => {
+    if (n.estado !== "cargada") return;
+    const t = momentoPago(n);
+    if (!t || (desde && t <= desde) || (hasta && t > hasta)) return;
+    const v = n.pagos.filter(p => p.estado !== "rechazado").reduce((a, p) => a + p.monto, 0);
+    if (v) m.set(n.fuente, (m.get(n.fuente) || 0) + v);
+  });
+  return m;
+}
+
+// Por pagar por fuente: lo que todavía no sale de la cuenta según el reporte (`hasta`): nóminas
+// generadas, y pagos pendientes de nóminas cargadas que el banco procesa después del reporte.
+export function porPagarPorFuente(nominas, hasta = "") {
+  const m = new Map();
+  nominas.forEach(n => {
+    if (n.estado === "anulada" || tipoDe(n) === "transferencia") return;
+    if (n.estado === "cargada" && hasta && momentoPago(n) && momentoPago(n) <= hasta) return;
+    const v = n.estado === "generada" ? n.total : n.pagos.filter(p => p.estado === "pendiente").reduce((a, p) => a + p.monto, 0);
+    if (v) m.set(n.fuente, (m.get(n.fuente) || 0) + v);
+  });
+  return m;
+}
+
+// Una fila por fuente con: disponible (banco), anterior (reporte anterior, si hay), variación,
+// pagado en el panel entre los dos reportes, diferencia (variación + pagado: ingresos o
+// movimientos fuera del panel), por pagar y libre (disponible − por pagar).
+export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = []) {
+  const g = saldosPorFuente(actual, cuentasConfig), ga = anterior ? saldosPorFuente(anterior, cuentasConfig) : null;
+  const pag = anterior ? pagadoPorFuente(nominas, anterior.fecha, actual.fecha) : new Map(), xp = porPagarPorFuente(nominas, actual.fecha);
+  const fila = f => {
+    const a = ga ? ga.fuentes.find(x => x.fuente === f.fuente) : null;
+    const anteriorD = ga ? (a ? a.disponible : 0) : null, pagado = pag.get(f.fuente) || 0;
+    const variacion = anteriorD === null ? null : f.disponible - anteriorD;
+    return { ...f, anterior: anteriorD, variacion, pagado, diferencia: variacion === null ? null : variacion + pagado, porPagar: xp.get(f.fuente) || 0, libre: f.disponible - (xp.get(f.fuente) || 0) };
+  };
+  const filas = g.fuentes.map(fila);
+  // Fuentes con pagos o por pagar en el panel pero sin cuenta asignada: también se muestran.
+  new Set([...pag.keys(), ...xp.keys()]).forEach(fu => { if (!filas.some(x => x.fuente === fu)) filas.push(fila({ fuente: fu, cuentas: [], disponible: 0, contable: 0, retenciones: 0, sinCuenta: true })) });
+  return { filas, sinFuente: g.sinFuente, total: g.total, desde: anterior ? anterior.fecha : "" };
+}

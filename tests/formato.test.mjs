@@ -635,6 +635,29 @@ ok("index.html con las versiones de los archivos al día", () => {
     assert.deepEqual(g.sinFuente.map(x => x.cuenta), ["11100000002"]);
     assert.deepEqual(g.total, { disponible: 1600500, contable: 1600500, retenciones: 0 });
   });
+  ok("cuadre de saldos con la bitácora: pagado entre dos reportes, por pagar, saldo libre y diferencia", () => {
+    const cfg = [{ cuenta: "11100000001", fuente: "SEP" }, { cuenta: "11100000002", fuente: "GENERAL" }];
+    const actual = { fecha: "2026-12-29T17:09", cuentas: [{ cuenta: "11100000001", disponible: 700000, contable: 700000, retenciones: 0 }, { cuenta: "11100000002", disponible: 600000, contable: 600000, retenciones: 0 }] };
+    const anterior = { fecha: "2026-12-28T10:00", cuentas: [{ cuenta: "11100000001", disponible: 1000000, contable: 1000000, retenciones: 0 }, { cuenta: "11100000002", disponible: 500000, contable: 500000, retenciones: 0 }] };
+    const pago = (monto, estado) => ({ monto, estado });
+    const nominas = [
+      { num: 1, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-29", total: 350000, pagos: [pago(300000, "pagado"), pago(50000, "rechazado")] },   // 14:00 del 29: entra
+      { num: 2, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-28", total: 1, pagos: [pago(1, "pagado")] },                                        // 14:00 del 28: entra
+      { num: 3, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-30", total: 80000, pagos: [pago(80000, "pendiente")] },                             // después: por pagar
+      { num: 4, fuente: "SEP", estado: "generada", total: 20000, pagos: [pago(20000, "pendiente")] },
+      { num: 5, fuente: "GENERAL", estado: "anulada", fechaPago: "2026-12-29", total: 9, pagos: [pago(9, "pagado")] },
+      { num: 6, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "9:30", total: 5000, pagos: [pago(5000, "pagado")] },
+      { num: 7, tipo: "transferencia", fuente: "PIE", estado: "cargada", fechaPago: "2026-12-29", horaTef: "18:00", total: 7, pagos: [pago(7, "pagado")] }];
+    assert.equal(Sd.momentoPago(nominas[5]), "2026-12-29T09:30");
+    const c = Sd.cuadreSaldos(actual, anterior, nominas, cfg);
+    const fila = f => c.filas.find(x => x.fuente === f);
+    assert.deepEqual(["disponible", "anterior", "variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("SEP")[k]), [700000, 1000000, -300000, 300001, 1, 100000, 600000]);
+    assert.deepEqual(["variacion", "pagado", "diferencia", "porPagar", "libre"].map(k => fila("GENERAL")[k]), [100000, 0, 100000, 0, 600000]);   // entró dinero
+    assert.equal(fila("PIE").sinCuenta, true); assert.equal(fila("PIE").pagado, 5000); assert.equal(fila("PIE").diferencia, 5000);
+    // Sin reporte anterior no hay cuadre, pero sí por pagar y libre.
+    const s1 = Sd.cuadreSaldos(actual, null, nominas, cfg);
+    assert.equal(s1.desde, ""); assert.equal(s1.filas.find(x => x.fuente === "SEP").diferencia, null); assert.equal(s1.filas.find(x => x.fuente === "SEP").libre, 600000);
+  });
 }
 
 console.log(`\n${pruebas} pruebas OK`);

@@ -1,13 +1,32 @@
 // Saldos BancoEstado: se sube el Excel "Saldos Consolidados" y se muestra el
-// saldo vigente por fuente de financiamiento (cuentas de Configuración).
+// saldo vigente por fuente de financiamiento (cuentas de Configuración),
+// cuadrado con lo pagado en las nóminas del panel entre dos reportes.
 
 import { st, aFecha, guardarSaldos, guardarConfig } from "../datos.js";
-import { leerSaldos, saldosPorFuente, digitos } from "../saldos.js";
+import { leerSaldos, cuadreSaldos, digitos } from "../saldos.js";
 import { S, money, fmtISO, nombreDe } from "../formato.js";
-import { $, esc, toast, accion, mensajeError } from "./comun.js";
+import { $, esc, toast, accion, mensajeError, prefs, guardarPrefs } from "./comun.js";
 
-const fechaHoraTxt = f => f ? `${fmtISO(f.slice(0, 10))} ${f.slice(11, 16)}` : "—";
+export const fechaHoraTxt = f => f ? `${fmtISO(f.slice(0, 10))} ${f.slice(11, 16)}` : "—";
 const cargadoTxt = s => { const d = aFecha(s.createdAt); return `${s.createdBy ? "cargado por " + esc(nombreDe(s.createdBy)) : "cargado"}${d ? " el " + d.toLocaleDateString("es-CL") + " " + d.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" }) : ""}` };
+const signo = v => (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v));
+const pesos = v => (v < 0 ? "−" : "") + money(Math.abs(v));                       // negativo: −$7.000
+
+// Cuadre del último reporte con el anterior y la bitácora (null si no hay saldos).
+export const cuadreActual = () => st.saldos[0] ? cuadreSaldos(st.saldos[0], st.saldos[1] || null, st.nominas, st.config.cuentas) : null;
+
+// Diferencia entre lo que cambió el saldo y lo pagado en el panel: 0 cuadra.
+export const celdaDiferencia = d => d === null ? `<span class="hint">—</span>`
+  : d === 0 ? `<span class="tag okk">Cuadra</span>`
+  : `<span class="tag wrn" title="${d > 0 ? "Entró más de lo que explica el panel: ingresos u otros abonos a la cuenta" : "Salió más de lo pagado en el panel: pagos o cargos hechos fuera del panel"}">${signo(d)}</span>`;
+
+const ORDENES = { mayor: "Mayor saldo disponible", menor: "Menor saldo disponible", libre: "Menor saldo libre", diferencia: "Mayor diferencia", fuente: "Fuente (A–Z)" };
+const ordenar = (filas, k) => filas.slice().sort(
+  k === "menor" ? (a, b) => a.disponible - b.disponible
+  : k === "libre" ? (a, b) => a.libre - b.libre
+  : k === "diferencia" ? (a, b) => Math.abs(b.diferencia || 0) - Math.abs(a.diferencia || 0)
+  : k === "fuente" ? (a, b) => a.fuente.localeCompare(b.fuente)
+  : (a, b) => b.disponible - a.disponible);
 
 export function init() {
   $("fSaldos").onchange = async e => {
@@ -40,29 +59,65 @@ export function renderSaldos() {
     info.innerHTML = `Aún no se cargan saldos. En BancoEstado descarga <b>Saldos Consolidados</b> en Excel y súbelo con <b>Actualizar saldos</b>.`;
     box.innerHTML = ""; return;
   }
-  const g = saldosPorFuente(s, st.config.cuentas);
-  const ant = st.saldos[1];
-  info.innerHTML = `Saldos al <b>${esc(fechaHoraTxt(s.fecha))}</b> según BancoEstado · ${cargadoTxt(s)}${ant ? ` · carga anterior: ${esc(fechaHoraTxt(ant.fecha))}` : ""}`;
-  const fila = (x, extra = "") => `<tr class="sub"><td></td><td><span class="hint">${esc(x.alias || "Sin alias")}</span> <span class="mono hint">${esc(x.cuenta)}</span>${extra}</td><td class="num">${money(x.disponible)}</td><td class="num">${money(x.contable)}</td><td class="num">${x.retenciones ? money(x.retenciones) : "—"}</td></tr>`;
-  const grupos = g.fuentes.map(f => `<tr><td><b>${esc(f.fuente)}</b></td><td class="hint">${f.cuentas.length} cuenta${f.cuentas.length > 1 ? "s" : ""}</td><td class="num"><b>${money(f.disponible)}</b></td><td class="num">${money(f.contable)}</td><td class="num">${f.retenciones ? money(f.retenciones) : "—"}</td></tr>` + f.cuentas.map(x => fila(x)).join("")).join("");
-  const opciones = `<option value="">Asignar fuente…</option>` + st.config.fuentes.map(f => `<option>${esc(f)}</option>`).join("");
-  const sin = g.sinFuente.length ? `<tr><td><b>Sin fuente asignada</b></td><td class="hint">${g.sinFuente.length} cuenta${g.sinFuente.length > 1 ? "s" : ""}: asigna su fuente y queda guardada en Configuración</td><td class="num"><b>${money(g.sinFuente.reduce((a, x) => a + x.disponible, 0))}</b></td><td class="num">${money(g.sinFuente.reduce((a, x) => a + x.contable, 0))}</td><td class="num"></td></tr>` +
-    g.sinFuente.map(x => fila(x, ` <select class="inl" data-sfu="${esc(x.cuenta)}" aria-label="Fuente de la cuenta ${esc(x.cuenta)}">${opciones}</select>`)).join("") : "";
+  const c = cuadreActual(), ant = st.saldos[1];
+  const orden = ORDENES[prefs.saldosOrden] ? prefs.saldosOrden : "mayor", verCuentas = !!prefs.saldosCuentas;
+  info.innerHTML = `Saldos al <b>${esc(fechaHoraTxt(s.fecha))}</b> según BancoEstado · ${cargadoTxt(s)}${ant ? ` · reporte anterior: ${esc(fechaHoraTxt(ant.fecha))}` : ""}`;
+  const porPagar = c.filas.reduce((a, f) => a + f.porPagar, 0), disponible = c.total.disponible;
+  // Cada cuenta con su fuente, que se puede cambiar (queda en las cuentas de Configuración).
+  const opciones = sel => `<option value="">${sel ? "Sin fuente" : "Asignar fuente…"}</option>` + [...new Set([...st.config.fuentes, ...(sel ? [sel] : [])])].map(f => `<option${f === sel ? " selected" : ""}>${esc(f)}</option>`).join("");
+  const cuenta = (x, fuente) => `<tr class="sub"><td><span class="cta">${esc(x.alias || "Sin alias")}</span> <span class="mono hint">${esc(x.cuenta)}</span></td><td class="num">${money(x.disponible)}</td>
+    <td colspan="5"><select class="inl" data-sfu="${esc(x.cuenta)}" aria-label="Fuente de la cuenta ${esc(x.cuenta)}">${opciones(fuente)}</select></td></tr>`;
+  const conAnt = !!c.desde;
+  const filas = ordenar(c.filas, orden).map(f => `<tr class="fu"><td><b>${esc(f.fuente)}</b>${f.sinCuenta ? ` <span class="tag wrn" title="Hay pagos de esta fuente en el panel, pero ninguna cuenta del reporte tiene esta fuente asignada">sin cuenta</span>` : ""}</td>
+      <td class="num"><b>${money(f.disponible)}</b></td><td class="num">${f.porPagar ? money(f.porPagar) : "—"}</td><td class="num"><b class="${f.libre < 0 ? "neg" : ""}">${pesos(f.libre)}</b></td>
+      <td class="num">${conAnt ? (f.pagado ? money(f.pagado) : "—") : "—"}</td><td class="num">${f.variacion === null ? "—" : signo(f.variacion)}</td><td class="num">${celdaDiferencia(f.diferencia)}</td></tr>` +
+    (verCuentas ? f.cuentas.map(x => cuenta(x, f.fuente)).join("") : "")).join("");
+  const sin = c.sinFuente.length ? `<tr class="fu"><td><b>Sin fuente asignada</b> <span class="hint">elige la fuente de cada cuenta</span></td><td class="num"><b>${money(c.sinFuente.reduce((a, x) => a + x.disponible, 0))}</b></td><td colspan="5"></td></tr>` + c.sinFuente.map(x => cuenta(x, "")).join("") : "";
+  const dif = c.filas.filter(f => f.diferencia).length;
   box.innerHTML = `<div class="kpis">
-      <div class="kpi hero"><span class="kpi-t">Saldo disponible</span><b>${money(g.total.disponible)}</b><small>${s.cuentas.length} cuentas, al ${esc(fechaHoraTxt(s.fecha))}</small></div>
-      <div class="kpi"><span class="kpi-t">Saldo contable</span><b>${money(g.total.contable)}</b><small>según BancoEstado</small></div>
-      <div class="kpi"><span class="kpi-t">Retenciones</span><b>${money(g.total.retenciones)}</b><small>${g.fuentes.length} fuente${g.fuentes.length === 1 ? "" : "s"} con cuentas asignadas</small></div>
+      <div class="kpi hero"><span class="kpi-t">Saldo disponible</span><b>${money(disponible)}</b><small>${s.cuentas.length} cuentas, al ${esc(fechaHoraTxt(s.fecha))}${c.total.retenciones ? " · retenciones " + money(c.total.retenciones) : ""}</small></div>
+      <div class="kpi"><span class="kpi-t">Por pagar en nóminas</span><b>${money(porPagar)}</b><small>generadas o cargadas que el banco procesa después del reporte</small></div>
+      <div class="kpi"><span class="kpi-t">Saldo libre</span><b class="${disponible - porPagar < 0 ? "neg" : ""}">${pesos(disponible - porPagar)}</b><small>disponible menos lo por pagar</small></div>
     </div>
-    <div class="tablebox"><table class="saldos"><thead><tr><th>Fuente</th><th>Cuentas</th><th style="text-align:right">Saldo disponible</th><th style="text-align:right">Saldo contable</th><th style="text-align:right">Retenciones</th></tr></thead>
-      <tbody>${grupos}${sin}</tbody>
-      <tfoot><tr><td><b>Total</b></td><td></td><td class="num"><b>${money(g.total.disponible)}</b></td><td class="num"><b>${money(g.total.contable)}</b></td><td class="num">${g.total.retenciones ? money(g.total.retenciones) : "—"}</td></tr></tfoot></table></div>`;
-  // Asignar la fuente de una cuenta: se guarda en las cuentas de Configuración (las mismas de las transferencias).
+    <div class="bar" style="margin-top:12px">
+      <label class="toggle" style="color:var(--muted)">Ordenar por <select id="saldosOrden">${Object.entries(ORDENES).map(([k, t]) => `<option value="${k}"${k === orden ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label class="toggle" style="color:var(--muted)"><input type="checkbox" id="saldosCuentas"${verCuentas ? " checked" : ""}> Ver cuentas y cambiar su fuente</label>
+      <span class="sp"></span>
+      <span class="hint">${conAnt ? (dif ? `${dif} fuente${dif > 1 ? "s" : ""} con diferencia` : "Todas las fuentes cuadran con lo pagado en el panel") : "Con un segundo reporte se ve el cuadre con lo pagado"}</span>
+    </div>
+    <div class="tablebox"><table class="saldos"><thead><tr><th>Fuente</th><th style="text-align:right">Saldo disponible</th><th style="text-align:right">Por pagar</th><th style="text-align:right">Saldo libre</th>
+      <th style="text-align:right" title="Pagado en las nóminas y transferencias del panel entre el reporte anterior y este">Pagado ${conAnt ? "desde " + esc(fechaHoraTxt(c.desde)) : "en el panel"}</th><th style="text-align:right" title="Saldo disponible de este reporte menos el del anterior">Variación del saldo</th><th style="text-align:right" title="Variación del saldo más lo pagado en el panel: lo que el panel no explica (ingresos, pagos o cargos fuera del panel)">Diferencia</th></tr></thead>
+      <tbody>${filas}${sin}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td class="num"><b>${money(disponible)}</b></td><td class="num">${money(porPagar)}</td><td class="num"><b>${pesos(disponible - porPagar)}</b></td>
+        <td class="num">${conAnt ? money(c.filas.reduce((a, f) => a + f.pagado, 0)) : "—"}</td><td class="num">${conAnt ? signo(c.filas.reduce((a, f) => a + (f.variacion || 0), 0)) : "—"}</td><td class="num">${conAnt ? celdaDiferencia(c.filas.reduce((a, f) => a + (f.diferencia || 0), 0)) : "—"}</td></tr></tfoot></table></div>
+    <p class="hint" style="margin-top:8px">Pagado: lo que salió en las nóminas y transferencias del panel entre los dos reportes (una nómina, a las 14:00 de su fecha de pago; los rechazos no cuentan). Diferencia = variación del saldo + pagado: si no es cero, entró o salió dinero que el panel no registra.</p>`;
+  $("saldosOrden").onchange = () => { prefs.saldosOrden = $("saldosOrden").value; guardarPrefs(); renderSaldos() };
+  $("saldosCuentas").onchange = () => { prefs.saldosCuentas = $("saldosCuentas").checked; guardarPrefs(); renderSaldos() };
   box.querySelectorAll("[data-sfu]").forEach(sel => sel.onchange = () => {
-    const fuente = sel.value; if (!fuente) return;
-    const x = s.cuentas.find(c => c.cuenta === sel.dataset.sfu);
-    const cuentas = st.config.cuentas.some(c => digitos(c.cuenta) === x.cuenta)
-      ? st.config.cuentas.map(c => digitos(c.cuenta) === x.cuenta ? { ...c, fuente } : c)
+    const fuente = sel.value;
+    const x = s.cuentas.find(k => k.cuenta === sel.dataset.sfu);
+    const cuentas = st.config.cuentas.some(k => digitos(k.cuenta) === x.cuenta)
+      ? st.config.cuentas.map(k => digitos(k.cuenta) === x.cuenta ? { ...k, fuente } : k)
       : [...st.config.cuentas, { cuenta: x.cuenta, nombre: S(x.alias), fuente }];
-    accion(sel, async () => { await guardarConfig({ cuentas }); toast(`Cuenta ${x.cuenta} (${x.alias}): fuente ${fuente}`) });
+    accion(sel, async () => { await guardarConfig({ cuentas }); toast(`${x.alias || "Cuenta " + x.cuenta}: ${fuente ? "fuente " + fuente : "sin fuente"}`) });
   });
+}
+
+// Franja de saldos en la Bitácora: saldo libre por fuente (clic filtra la bitácora por esa fuente);
+// con una fuente elegida, su detalle.
+export function htmlSaldosBitacora(fuenteSel) {
+  const c = cuadreActual(); if (!c) return "";
+  const filas = c.filas.slice().sort((a, b) => a.fuente.localeCompare(b.fuente));
+  const f = fuenteSel && fuenteSel !== "*" ? c.filas.find(x => x.fuente === fuenteSel) : null;
+  const chips = filas.map(x => `<button class="chip${x.fuente === fuenteSel ? " on" : ""}${x.libre < 0 ? " neg" : ""}" data-sfuente="${esc(x.fuente)}" title="Disponible ${money(x.disponible)} · por pagar ${money(x.porPagar)}">${esc(x.fuente)} <b>${pesos(x.libre)}</b></button>`).join("");
+  const det = f ? `<p class="hint" style="margin:6px 0 0"><b>${esc(f.fuente)}</b>: disponible ${money(f.disponible)} · por pagar ${money(f.porPagar)} · <b>saldo libre ${pesos(f.libre)}</b>${c.desde ? ` · pagado desde ${esc(fechaHoraTxt(c.desde))}: ${money(f.pagado)} · variación del saldo ${signo(f.variacion)} · diferencia ` + celdaDiferencia(f.diferencia) : ""}</p>` : "";
+  return `<div class="saldosbit"><span class="hint">Saldo libre por fuente al ${esc(fechaHoraTxt(st.saldos[0].fecha))} <a data-go-saldos>ver saldos</a></span><div class="chips">${chips}</div>${det}</div>`;
+}
+
+// Línea para el detalle de una nómina sin pagar: saldo de su fuente.
+export function htmlSaldoNomina(n) {
+  const c = cuadreActual(); if (!c) return "";
+  const f = c.filas.find(x => x.fuente === n.fuente);
+  if (!f) return `<p class="hint" style="margin-top:8px">La fuente ${esc(n.fuente)} no tiene cuentas asignadas en Saldos.</p>`;
+  return `<p class="hint" style="margin-top:8px">Saldo de <b>${esc(n.fuente)}</b> al ${esc(fechaHoraTxt(st.saldos[0].fecha))}: disponible ${money(f.disponible)}, por pagar en nóminas de la fuente ${money(f.porPagar)} · <b class="${f.libre < 0 ? "neg" : ""}">saldo libre ${pesos(f.libre)}</b>${f.libre < 0 ? ` <span class="tag err">no alcanza</span>` : ""}</p>`;
 }

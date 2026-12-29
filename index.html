@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="assets/logo_slep_petorca.png">
 <!-- Tema elegido (Claro/Oscuro/Sistema) aplicado antes de pintar, para no parpadear -->
 <script>try{var t=localStorage.getItem("pago.tema");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-<link rel="stylesheet" href="css/panel.css?v=93969b1672">
+<link rel="stylesheet" href="css/panel.css?v=5a1f7da034">
 <!-- SheetJS y JSZip con versión fijada (copias en vendor/) -->
 <script src="vendor/xlsx-0.18.5.full.min.js" defer></script>
 <script src="vendor/jszip-3.10.1.min.js" defer></script>
@@ -30,16 +30,16 @@
   "./js/ocr.js": "./js/ocr.js?v=c001276870",
   "./js/pdf.js": "./js/pdf.js?v=83745e4419",
   "./js/registrar.js": "./js/registrar.js?v=b9c9e6e247",
-  "./js/saldos.js": "./js/saldos.js?v=3201d6f1a1",
+  "./js/saldos.js": "./js/saldos.js?v=58b2adbb22",
   "./js/ui/abonos.js": "./js/ui/abonos.js?v=d1f0c1253f",
   "./js/ui/comun.js": "./js/ui/comun.js?v=9572eb0c1b",
   "./js/ui/config.js": "./js/ui/config.js?v=3083003dbd",
-  "./js/ui/guia.js": "./js/ui/guia.js?v=bd95b143ee",
+  "./js/ui/guia.js": "./js/ui/guia.js?v=6d1e55d78d",
   "./js/ui/paso1.js": "./js/ui/paso1.js?v=b843781bef",
   "./js/ui/paso2.js": "./js/ui/paso2.js?v=fa97690d6b",
   "./js/ui/paso3.js": "./js/ui/paso3.js?v=aff19918ec",
-  "./js/ui/paso4.js": "./js/ui/paso4.js?v=52dbac946a",
-  "./js/ui/saldos.js": "./js/ui/saldos.js?v=a9ba0dfa7c",
+  "./js/ui/paso4.js": "./js/ui/paso4.js?v=88550fea46",
+  "./js/ui/saldos.js": "./js/ui/saldos.js?v=f1ca464c20",
   "./js/ui/tema.js": "./js/ui/tema.js?v=e5740e8ffa",
   "./js/ui/transferencia.js": "./js/ui/transferencia.js?v=f515b4c844"
  }
@@ -390,6 +390,7 @@
     </div>
     <p class="sub" style="margin-top:4px">Las transferencias electrónicas directas también se registran aquí, ya pagadas. Cada nómina generada queda aquí con sus documentos. Márcala como cargada al subirla a BancoEstado y registra el resultado cuando el banco lo informe (desde las 14:00 del día de pago de la nómina). Con <b>Cargar reporte del banco</b> el resultado se lee del Excel que descargas de BancoEstado, se muestra lo que va a cambiar y tú lo apruebas.</p>
     <div class="stats" id="bitStats"></div>
+    <div id="bitSaldos"></div>
     <p class="filtroactivo" id="bitFiltro" hidden></p>
     <div class="bar">
       <label class="toggle" style="color:var(--muted)">Tipo <select id="hTipo"><option value="*">Todas</option><option value="proveedores">Proveedores</option><option value="abonos">Remuneraciones</option><option value="transferencia">Transferencias</option></select></label>
