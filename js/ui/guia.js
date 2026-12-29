@@ -98,6 +98,7 @@ const SECCIONES = [
       <li>Los saldos se muestran <b>por fuente de financiamiento</b>, sumando las cuentas de cada una. Una cuenta que aún no tiene fuente aparece en <b>Sin fuente asignada</b>: elige su fuente en la lista y queda guardada en Configuración (cuentas de origen).</li>
       <li>Si te equivocaste de fuente, marca <b>Ver cuentas y cambiar su fuente</b>: cada cuenta trae su lista para corregirla. Puedes <b>ordenar</b> por saldo, saldo libre, diferencia o fuente.</li>
       <li><b>Cuadre con la bitácora:</b> por cada fuente ves lo <b>por pagar</b> en nóminas y el <b>saldo libre</b>. Desde el segundo reporte, también lo <b>pagado en el panel</b> entre los dos reportes, la <b>variación del saldo</b> y la <b>diferencia</b>: si no es cero, entró o salió dinero que el panel no registra (ingresos, pagos o cargos hechos fuera del panel).</li>
+      <li>En <b>Pagado</b> eliges el período: <b>Entre reportes</b> es el cuadre (solo cuenta lo pagado entre los dos últimos reportes, así que si no se pagó nada en ese lapso sale vacío); <b>En el mes</b>, <b>En el año</b> o <b>Todo</b> muestran el total pagado en el panel. Bajo la tabla dice cuántas nóminas entraron en la suma.</li>
       <li>En la <b>Bitácora</b> aparece el saldo libre de cada fuente (un clic filtra por esa fuente), y en una nómina por pagar, el saldo de su fuente y si alcanza.</li>
     </ol>`
   }, {

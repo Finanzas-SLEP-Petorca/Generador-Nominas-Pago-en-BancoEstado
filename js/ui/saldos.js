@@ -20,6 +20,7 @@ export const celdaDiferencia = d => d === null ? `<span class="hint">—</span>`
   : d === 0 ? `<span class="tag okk">Cuadra</span>`
   : `<span class="tag wrn" title="${d > 0 ? "Entró más de lo que explica el panel: ingresos u otros abonos a la cuenta" : "Salió más de lo pagado en el panel: pagos o cargos hechos fuera del panel"}">${signo(d)}</span>`;
 
+const PERIODOS = { cuadre: "Entre reportes (cuadre)", mes: "En el mes", anio: "En el año", todo: "Todo" };
 const ORDENES = { mayor: "Mayor saldo disponible", menor: "Menor saldo disponible", libre: "Menor saldo libre", diferencia: "Mayor diferencia", fuente: "Fuente (A–Z)" };
 const ordenar = (filas, k) => filas.slice().sort(
   k === "menor" ? (a, b) => a.disponible - b.disponible
@@ -59,7 +60,8 @@ export function renderSaldos() {
     info.innerHTML = `Aún no se cargan saldos. En BancoEstado descarga <b>Saldos Consolidados</b> en Excel y súbelo con <b>Actualizar saldos</b>.`;
     box.innerHTML = ""; return;
   }
-  const c = cuadreActual(), ant = st.saldos[1];
+  const periodo = PERIODOS[prefs.saldosPeriodo] ? prefs.saldosPeriodo : "cuadre";
+  const c = cuadreSaldos(s, st.saldos[1] || null, st.nominas, st.config.cuentas, periodo), ant = st.saldos[1];
   const orden = ORDENES[prefs.saldosOrden] ? prefs.saldosOrden : "mayor", verCuentas = !!prefs.saldosCuentas;
   info.innerHTML = `Saldos al <b>${esc(fechaHoraTxt(s.fecha))}</b> según BancoEstado · ${cargadoTxt(s)}${ant ? ` · reporte anterior: ${esc(fechaHoraTxt(ant.fecha))}` : ""}`;
   const porPagar = c.filas.reduce((a, f) => a + f.porPagar, 0), disponible = c.total.disponible;
@@ -67,10 +69,11 @@ export function renderSaldos() {
   const opciones = sel => `<option value="">${sel ? "Sin fuente" : "Asignar fuente…"}</option>` + [...new Set([...st.config.fuentes, ...(sel ? [sel] : [])])].map(f => `<option${f === sel ? " selected" : ""}>${esc(f)}</option>`).join("");
   const cuenta = (x, fuente) => `<tr class="sub"><td><span class="cta">${esc(x.alias || "Sin alias")}</span> <span class="mono hint">${esc(x.cuenta)}</span></td><td class="num">${money(x.disponible)}</td>
     <td colspan="5"><select class="inl" data-sfu="${esc(x.cuenta)}" aria-label="Fuente de la cuenta ${esc(x.cuenta)}">${opciones(fuente)}</select></td></tr>`;
-  const conAnt = !!c.desde;
+  const conAnt = !!c.desde, conPagado = periodo !== "cuadre" || conAnt;
+  const pagadoTit = { cuadre: conAnt ? "Pagado desde " + esc(fechaHoraTxt(c.desde)) : "Pagado entre reportes", mes: "Pagado en el mes", anio: "Pagado en el año", todo: "Pagado (todo)" }[periodo];
   const filas = ordenar(c.filas, orden).map(f => `<tr class="fu"><td><b>${esc(f.fuente)}</b>${f.sinCuenta ? ` <span class="tag wrn" title="Hay pagos de esta fuente en el panel, pero ninguna cuenta del reporte tiene esta fuente asignada">sin cuenta</span>` : ""}</td>
       <td class="num"><b>${money(f.disponible)}</b></td><td class="num">${f.porPagar ? money(f.porPagar) : "—"}</td><td class="num"><b class="${f.libre < 0 ? "neg" : ""}">${pesos(f.libre)}</b></td>
-      <td class="num">${conAnt ? (f.pagado ? money(f.pagado) : "—") : "—"}</td><td class="num">${f.variacion === null ? "—" : signo(f.variacion)}</td><td class="num">${celdaDiferencia(f.diferencia)}</td></tr>` +
+      <td class="num">${conPagado ? (f.pagado ? money(f.pagado) : "—") : "—"}</td><td class="num">${f.variacion === null ? "—" : signo(f.variacion)}</td><td class="num">${celdaDiferencia(f.diferencia)}</td></tr>` +
     (verCuentas ? f.cuentas.map(x => cuenta(x, f.fuente)).join("") : "")).join("");
   const sin = c.sinFuente.length ? `<tr class="fu"><td><b>Sin fuente asignada</b> <span class="hint">elige la fuente de cada cuenta</span></td><td class="num"><b>${money(c.sinFuente.reduce((a, x) => a + x.disponible, 0))}</b></td><td colspan="5"></td></tr>` + c.sinFuente.map(x => cuenta(x, "")).join("") : "";
   const dif = c.filas.filter(f => f.diferencia).length;
@@ -81,17 +84,19 @@ export function renderSaldos() {
     </div>
     <div class="bar" style="margin-top:12px">
       <label class="toggle" style="color:var(--muted)">Ordenar por <select id="saldosOrden">${Object.entries(ORDENES).map(([k, t]) => `<option value="${k}"${k === orden ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label class="toggle" style="color:var(--muted)" title="Entre reportes muestra el cuadre (variación del saldo y diferencia); los demás, solo el total pagado en el panel">Pagado <select id="saldosPeriodo">${Object.entries(PERIODOS).map(([k, t]) => `<option value="${k}"${k === periodo ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <label class="toggle" style="color:var(--muted)"><input type="checkbox" id="saldosCuentas"${verCuentas ? " checked" : ""}> Ver cuentas y cambiar su fuente</label>
       <span class="sp"></span>
-      <span class="hint">${conAnt ? (dif ? `${dif} fuente${dif > 1 ? "s" : ""} con diferencia` : "Todas las fuentes cuadran con lo pagado en el panel") : "Con un segundo reporte se ve el cuadre con lo pagado"}</span>
+      <span class="hint">${periodo !== "cuadre" ? "El cuadre se ve con Pagado entre reportes" : conAnt ? (dif ? `${dif} fuente${dif > 1 ? "s" : ""} con diferencia` : "Todas las fuentes cuadran con lo pagado en el panel") : "Con un segundo reporte se ve el cuadre con lo pagado"}</span>
     </div>
     <div class="tablebox"><table class="saldos"><thead><tr><th>Fuente</th><th style="text-align:right">Saldo disponible</th><th style="text-align:right">Por pagar</th><th style="text-align:right">Saldo libre</th>
-      <th style="text-align:right" title="Pagado en las nóminas y transferencias del panel entre el reporte anterior y este">Pagado ${conAnt ? "desde " + esc(fechaHoraTxt(c.desde)) : "en el panel"}</th><th style="text-align:right" title="Saldo disponible de este reporte menos el del anterior">Variación del saldo</th><th style="text-align:right" title="Variación del saldo más lo pagado en el panel: lo que el panel no explica (ingresos, pagos o cargos fuera del panel)">Diferencia</th></tr></thead>
+      <th style="text-align:right" title="Pagado en las nóminas y transferencias del panel en el período elegido, hasta este reporte">${pagadoTit}</th><th style="text-align:right" title="Saldo disponible de este reporte menos el del anterior">Variación del saldo</th><th style="text-align:right" title="Variación del saldo más lo pagado en el panel: lo que el panel no explica (ingresos, pagos o cargos fuera del panel)">Diferencia</th></tr></thead>
       <tbody>${filas}${sin}</tbody>
       <tfoot><tr><td><b>Total</b></td><td class="num"><b>${money(disponible)}</b></td><td class="num">${money(porPagar)}</td><td class="num"><b>${pesos(disponible - porPagar)}</b></td>
-        <td class="num">${conAnt ? money(c.filas.reduce((a, f) => a + f.pagado, 0)) : "—"}</td><td class="num">${conAnt ? signo(c.filas.reduce((a, f) => a + (f.variacion || 0), 0)) : "—"}</td><td class="num">${conAnt ? celdaDiferencia(c.filas.reduce((a, f) => a + (f.diferencia || 0), 0)) : "—"}</td></tr></tfoot></table></div>
-    <p class="hint" style="margin-top:8px">Pagado: lo que salió en las nóminas y transferencias del panel entre los dos reportes (una nómina, a las 14:00 de su fecha de pago; los rechazos no cuentan). Diferencia = variación del saldo + pagado: si no es cero, entró o salió dinero que el panel no registra.</p>`;
+        <td class="num">${conPagado ? money(c.filas.reduce((a, f) => a + f.pagado, 0)) : "—"}</td><td class="num">${conAnt ? signo(c.filas.reduce((a, f) => a + (f.variacion || 0), 0)) : "—"}</td><td class="num">${conAnt ? celdaDiferencia(c.filas.reduce((a, f) => a + (f.diferencia || 0), 0)) : "—"}</td></tr></tfoot></table></div>
+    <p class="hint" style="margin-top:8px">${conPagado ? `<b>${c.nominasPagadas} nómina${c.nominasPagadas === 1 ? "" : "s"} o transferencia${c.nominasPagadas === 1 ? "" : "s"}</b> del panel con pago ${periodo === "cuadre" ? `entre el ${esc(fechaHoraTxt(c.desde))} y el ${esc(fechaHoraTxt(s.fecha))}` : periodo === "mes" ? "en el mes, hasta el " + esc(fechaHoraTxt(s.fecha)) : periodo === "anio" ? "en el año, hasta el " + esc(fechaHoraTxt(s.fecha)) : "hasta el " + esc(fechaHoraTxt(s.fecha))}. ` : ""}Pagado: lo que salió en las nóminas y transferencias del panel (una nómina, a las 14:00 de su fecha de pago; una transferencia, a su hora; los rechazos no cuentan). Diferencia = variación del saldo + pagado entre los dos reportes: si no es cero, entró o salió dinero que el panel no registra.</p>`;
   $("saldosOrden").onchange = () => { prefs.saldosOrden = $("saldosOrden").value; guardarPrefs(); renderSaldos() };
+  $("saldosPeriodo").onchange = () => { prefs.saldosPeriodo = $("saldosPeriodo").value; guardarPrefs(); renderSaldos() };
   $("saldosCuentas").onchange = () => { prefs.saldosCuentas = $("saldosCuentas").checked; guardarPrefs(); renderSaldos() };
   box.querySelectorAll("[data-sfu]").forEach(sel => sel.onchange = () => {
     const fuente = sel.value;

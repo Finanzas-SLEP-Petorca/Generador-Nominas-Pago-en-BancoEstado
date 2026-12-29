@@ -657,6 +657,14 @@ ok("index.html con las versiones de los archivos al día", () => {
     // Sin reporte anterior no hay cuadre, pero sí por pagar y libre.
     const s1 = Sd.cuadreSaldos(actual, null, nominas, cfg);
     assert.equal(s1.desde, ""); assert.equal(s1.filas.find(x => x.fuente === "SEP").diferencia, null); assert.equal(s1.filas.find(x => x.fuente === "SEP").libre, 600000);
+    assert.equal(c.nominasPagadas, 3);                                                       // 1, 2 y la transferencia de las 9:30
+    // Pagado en el mes / año / todo: solo el total, sin cuadre.
+    const mes = Sd.cuadreSaldos(actual, anterior, [...nominas, { num: 8, fuente: "SEP", estado: "cargada", fechaPago: "2026-12-01", total: 40, pagos: [pago(40, "pagado")] },
+      { num: 9, fuente: "SEP", estado: "cargada", fechaPago: "2026-11-30", total: 9, pagos: [pago(9, "pagado")] }], cfg, "mes");
+    assert.equal(mes.periodo, "mes"); assert.equal(mes.desde, "");
+    assert.equal(mes.filas.find(x => x.fuente === "SEP").pagado, 300041); assert.equal(mes.filas.find(x => x.fuente === "SEP").diferencia, null);
+    const todo = Sd.cuadreSaldos(actual, null, [...nominas, { num: 9, fuente: "SEP", estado: "cargada", fechaPago: "2025-11-30", total: 9, pagos: [pago(9, "pagado")] }], cfg, "todo");
+    assert.equal(todo.filas.find(x => x.fuente === "SEP").pagado, 300010);
   });
 }
 

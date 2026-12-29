@@ -1022,6 +1022,10 @@ try {
     await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr.fu")].some(tr => /^PIE\s*\$1\.000\.000/.test(tr.textContent)));
     await A.selectOption("#saldosOrden", "menor");
     await esperar(A, () => document.getElementById("saldosOrden")?.value === "menor");           // se recuerda al volver a dibujar
+    // Pagado en otros períodos (sin cuadre): con "Todo" se suma lo pagado en las nóminas del panel.
+    await A.selectOption("#saldosPeriodo", "todo");
+    await esperar(A, () => /Pagado \(todo\)/.test(document.querySelector("#saldosVista thead").textContent) && /\d+ nóminas? o transferencias? del panel con pago hasta el 29\/12\/2026 17:09/.test(document.getElementById("saldosVista").textContent));
+    await A.selectOption("#saldosPeriodo", "cuadre");
     await (await A.$("#p7 .card")).screenshot({ path: AQUI + "saldos.png" });
     await A.setInputFiles("#fSaldos", xls);                                              // el mismo reporte no se carga dos veces
     await esperar(A, () => /ya estaban cargados/.test(document.getElementById("toast").textContent));

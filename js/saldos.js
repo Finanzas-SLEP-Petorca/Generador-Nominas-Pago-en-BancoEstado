@@ -88,17 +88,27 @@ export const momentoPago = n => {
 // Pagado por fuente en las nóminas (no anuladas) cuyo pago cae en (desde, hasta]: los pagos
 // pagados (un cash por cobrar ya salió de la cuenta) y los que siguen sin resultado (el banco ya
 // procesó la nómina); los rechazados vuelven a la cuenta y no cuentan.
+export const nominasPagadasEntre = (nominas, desde, hasta) => nominas.filter(n => {
+  if (n.estado !== "cargada") return false;
+  const t = momentoPago(n);
+  return !!t && !(desde && t <= desde) && !(hasta && t > hasta);
+});
 export function pagadoPorFuente(nominas, desde, hasta) {
   const m = new Map();
-  nominas.forEach(n => {
-    if (n.estado !== "cargada") return;
-    const t = momentoPago(n);
-    if (!t || (desde && t <= desde) || (hasta && t > hasta)) return;
+  nominasPagadasEntre(nominas, desde, hasta).forEach(n => {
     const v = n.pagos.filter(p => p.estado !== "rechazado").reduce((a, p) => a + p.monto, 0);
     if (v) m.set(n.fuente, (m.get(n.fuente) || 0) + v);
   });
   return m;
 }
+
+// Desde cuándo se suma lo pagado: "cuadre" (desde el reporte anterior: con variación y
+// diferencia), "mes" o "anio" (del reporte actual) o "todo". Devuelve el límite exclusivo.
+export const desdePeriodo = (periodo, actual, anterior) =>
+  periodo === "mes" ? actual.fecha.slice(0, 7) + "-00T23:59"
+  : periodo === "anio" ? actual.fecha.slice(0, 4) + "-00-00T00:00"
+  : periodo === "todo" ? ""
+  : anterior ? anterior.fecha : null;
 
 // Por pagar por fuente: lo que todavía no sale de la cuenta según el reporte (`hasta`): nóminas
 // generadas, y pagos pendientes de nóminas cargadas que el banco procesa después del reporte.
@@ -116,9 +126,12 @@ export function porPagarPorFuente(nominas, hasta = "") {
 // Una fila por fuente con: disponible (banco), anterior (reporte anterior, si hay), variación,
 // pagado en el panel entre los dos reportes, diferencia (variación + pagado: ingresos o
 // movimientos fuera del panel), por pagar y libre (disponible − por pagar).
-export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = []) {
-  const g = saldosPorFuente(actual, cuentasConfig), ga = anterior ? saldosPorFuente(anterior, cuentasConfig) : null;
-  const pag = anterior ? pagadoPorFuente(nominas, anterior.fecha, actual.fecha) : new Map(), xp = porPagarPorFuente(nominas, actual.fecha);
+export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = [], periodo = "cuadre") {
+  const cuadre = periodo === "cuadre" || !["mes", "anio", "todo"].includes(periodo);
+  const desde = desdePeriodo(cuadre ? "cuadre" : periodo, actual, anterior);
+  const g = saldosPorFuente(actual, cuentasConfig), ga = cuadre && anterior ? saldosPorFuente(anterior, cuentasConfig) : null;
+  const pagadas = desde === null ? [] : nominasPagadasEntre(nominas, desde, actual.fecha);
+  const pag = desde === null ? new Map() : pagadoPorFuente(nominas, desde, actual.fecha), xp = porPagarPorFuente(nominas, actual.fecha);
   const fila = f => {
     const a = ga ? ga.fuentes.find(x => x.fuente === f.fuente) : null;
     const anteriorD = ga ? (a ? a.disponible : 0) : null, pagado = pag.get(f.fuente) || 0;
@@ -128,5 +141,5 @@ export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = []) {
   const filas = g.fuentes.map(fila);
   // Fuentes con pagos o por pagar en el panel pero sin cuenta asignada: también se muestran.
   new Set([...pag.keys(), ...xp.keys()]).forEach(fu => { if (!filas.some(x => x.fuente === fu)) filas.push(fila({ fuente: fu, cuentas: [], disponible: 0, contable: 0, retenciones: 0, sinCuenta: true })) });
-  return { filas, sinFuente: g.sinFuente, total: g.total, desde: anterior ? anterior.fecha : "" };
+  return { filas, sinFuente: g.sinFuente, total: g.total, desde: cuadre && anterior ? anterior.fecha : "", periodo: cuadre ? "cuadre" : periodo, nominasPagadas: pagadas.length };
 }
