@@ -1011,10 +1011,10 @@ try {
     await esperar(A, () => /Saldos actualizados al 29\/12\/2026 17:09: 3 cuentas, disponible \$1\.600\.500/.test(document.getElementById("toast").textContent));
     await esperar(A, () => /Saldos al 29\/12\/2026 17:09/.test(document.getElementById("saldosInfo").textContent));
     assert.match(await A.textContent("#saldosVista .kpi.hero"), /\$1\.600\.500/);
-    assert.equal(await A.$$eval("#saldosVista tbody tr.sub", t => t.length), 3);            // las tres sin fuente, con su lista
+    assert.equal(await A.$$eval("#saldosVista tbody tr.sub:not(.pp)", t => t.length), 3);            // las tres sin fuente, con su lista
     await A.selectOption('[data-sfu="11100000001"]', "SEP");
     await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr.fu")].some(tr => /^SEP\s*\$1\.000\.000/.test(tr.textContent)));
-    assert.equal(await A.$$eval("#saldosVista tbody tr.sub", t => t.length), 2);
+    assert.equal(await A.$$eval("#saldosVista tbody tr.sub:not(.pp)", t => t.length), 2);
     // Una cuenta mal asignada se corrige: con "Ver cuentas" cada cuenta trae su lista de fuente.
     await A.check("#saldosCuentas");
     await esperar(A, () => document.querySelector('[data-sfu="11100000001"]')?.value === "SEP");
@@ -1022,6 +1022,9 @@ try {
     await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr.fu")].some(tr => /^PIE\s*\$1\.000\.000/.test(tr.textContent)));
     await A.selectOption("#saldosOrden", "menor");
     await esperar(A, () => document.getElementById("saldosOrden")?.value === "menor");           // se recuerda al volver a dibujar
+    // Lo por pagar dice qué nóminas lo forman, con enlace para abrirlas.
+    const pp = await A.$$eval("#saldosVista tr.pp", t => t.map(x => x.textContent));
+    assert.ok(pp.length && pp.every(t => /^Por pagar: N° \d+/.test(t)), "por pagar con sus nóminas: " + pp.join(" | "));
     // Pagado en otros períodos (sin cuadre): con "Todo" se suma lo pagado en las nóminas del panel.
     await A.selectOption("#saldosPeriodo", "todo");
     await esperar(A, () => /Pagado \(todo\)/.test(document.querySelector("#saldosVista thead").textContent) && /\d+ nóminas? o transferencias? del panel con pago hasta el 29\/12\/2026 17:09/.test(document.getElementById("saldosVista").textContent));

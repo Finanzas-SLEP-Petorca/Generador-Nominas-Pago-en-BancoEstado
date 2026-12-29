@@ -82,22 +82,16 @@ export const idSaldo = fecha => digitos(fecha);
 // descuenta desde ese momento; al procesarla (14:00 de su fecha de pago) devuelve a la cuenta
 // los pagos rechazados. Un pago cash no cobrado vuelve el día en que se devuelve. Una
 // transferencia sale a su hora.
-const aLocal = t => {
-  const d = t && typeof t.toDate === "function" ? t.toDate() : t && t.seconds ? new Date(t.seconds * 1000) : t instanceof Date ? t : null;
-  if (!d || isNaN(d)) return "";
-  const z = v => String(v).padStart(2, "0");
-  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
-};
-// Cuándo sale el dinero: la transferencia, a su hora; la nómina, al cargarla (la hora en que se
-// marcó cargada en el panel si es del mismo día; si no, el inicio del día de carga).
+// Cuándo sale el dinero: la transferencia, a su hora; la nómina, el día en que se cargó en el
+// banco (desde el inicio del día: se marca cargada en el panel después de subirla, así que la
+// hora en que se marcó no es la de la provisión).
 export const momentoSalida = n => {
   if (tipoDe(n) === "transferencia") {
     const f = S(n.fechaPago || n.fechaCarga); if (!f) return "";
     return f.slice(0, 10) + "T" + (S(n.horaTef).match(/^\d{1,2}:\d{2}/) || ["00:00"])[0].padStart(5, "0");
   }
-  const f = S(n.fechaCarga || n.fechaPago).slice(0, 10); if (!f) return "";
-  const c = !n.desdeBanco ? aLocal(n.cargadaAt) : "";
-  return c && c.slice(0, 10) === f ? c : f + "T00:00";
+  const f = S(n.fechaCarga || n.fechaPago).slice(0, 10);
+  return f ? f + "T00:00" : "";
 };
 // Cuándo el banco procesa la nómina y devuelve los rechazos: 14:00 de su fecha de pago.
 export const momentoProceso = n => { const f = S(n.fechaPago || n.fechaCarga).slice(0, 10); return f ? f + "T14:00" : "" };
@@ -134,13 +128,11 @@ export const desdePeriodo = (periodo, actual, anterior) =>
 // Por pagar por fuente: lo que el saldo del reporte (`hasta`) todavía no descuenta: nóminas
 // generadas (aún no se suben al banco) y las cargadas después del reporte. Una nómina ya
 // cargada está provisionada: el saldo disponible ya la descontó.
+export const nominasPorPagar = (nominas, hasta = "") => nominas.filter(n => n.estado !== "anulada" && tipoDe(n) !== "transferencia" && n.total
+  && !(n.estado === "cargada" && !(hasta && momentoSalida(n) > hasta)));
 export function porPagarPorFuente(nominas, hasta = "") {
   const m = new Map();
-  nominas.forEach(n => {
-    if (n.estado === "anulada" || tipoDe(n) === "transferencia") return;
-    if (n.estado === "cargada" && !(hasta && momentoSalida(n) > hasta)) return;
-    if (n.total) m.set(n.fuente, (m.get(n.fuente) || 0) + n.total);
-  });
+  nominasPorPagar(nominas, hasta).forEach(n => m.set(n.fuente, (m.get(n.fuente) || 0) + n.total));
   return m;
 }
 
@@ -153,11 +145,13 @@ export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = [], peri
   const g = saldosPorFuente(actual, cuentasConfig), ga = cuadre && anterior ? saldosPorFuente(anterior, cuentasConfig) : null;
   const pagadas = desde === null ? [] : nominasPagadasEntre(nominas, desde, actual.fecha);
   const pag = desde === null ? new Map() : pagadoPorFuente(nominas, desde, actual.fecha), xp = porPagarPorFuente(nominas, actual.fecha);
+  const xpN = nominasPorPagar(nominas, actual.fecha);
   const fila = f => {
     const a = ga ? ga.fuentes.find(x => x.fuente === f.fuente) : null;
     const anteriorD = ga ? (a ? a.disponible : 0) : null, pagado = pag.get(f.fuente) || 0;
     const variacion = anteriorD === null ? null : f.disponible - anteriorD;
-    return { ...f, anterior: anteriorD, variacion, pagado, diferencia: variacion === null ? null : variacion + pagado, porPagar: xp.get(f.fuente) || 0, libre: f.disponible - (xp.get(f.fuente) || 0) };
+    return { ...f, anterior: anteriorD, variacion, pagado, diferencia: variacion === null ? null : variacion + pagado, porPagar: xp.get(f.fuente) || 0, libre: f.disponible - (xp.get(f.fuente) || 0),
+      porPagarNominas: xpN.filter(n => n.fuente === f.fuente).sort((a, b) => a.num - b.num).map(n => ({ id: n.id, num: n.num, estado: n.estado, total: n.total, fechaCarga: S(n.fechaCarga), operacion: S(n.operacion) })) };
   };
   const filas = g.fuentes.map(fila);
   // Fuentes con pagos o por pagar en el panel pero sin cuenta asignada: también se muestran.

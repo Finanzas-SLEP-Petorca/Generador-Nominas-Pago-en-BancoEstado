@@ -5,7 +5,8 @@
 import { st, aFecha, guardarSaldos, guardarConfig } from "../datos.js";
 import { leerSaldos, cuadreSaldos, digitos } from "../saldos.js";
 import { S, money, fmtISO, nombreDe } from "../formato.js";
-import { $, esc, toast, accion, mensajeError, prefs, guardarPrefs } from "./comun.js";
+import { $, esc, toast, accion, mensajeError, prefs, guardarPrefs, go } from "./comun.js";
+import { abrirNomina } from "./paso4.js";
 
 export const fechaHoraTxt = f => f ? `${fmtISO(f.slice(0, 10))} ${f.slice(11, 16)}` : "—";
 const cargadoTxt = s => { const d = aFecha(s.createdAt); return `${s.createdBy ? "cargado por " + esc(nombreDe(s.createdBy)) : "cargado"}${d ? " el " + d.toLocaleDateString("es-CL") + " " + d.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" }) : ""}` };
@@ -74,6 +75,8 @@ export function renderSaldos() {
   const filas = ordenar(c.filas, orden).map(f => `<tr class="fu"><td><b>${esc(f.fuente)}</b>${f.sinCuenta ? ` <span class="tag wrn" title="Hay pagos de esta fuente en el panel, pero ninguna cuenta del reporte tiene esta fuente asignada">sin cuenta</span>` : ""}</td>
       <td class="num"><b>${money(f.disponible)}</b></td><td class="num">${f.porPagar ? money(f.porPagar) : "—"}</td><td class="num"><b class="${f.libre < 0 ? "neg" : ""}">${pesos(f.libre)}</b></td>
       <td class="num">${conPagado ? (f.pagado ? money(f.pagado) : "—") : "—"}</td><td class="num">${f.variacion === null ? "—" : signo(f.variacion)}</td><td class="num">${celdaDiferencia(f.diferencia)}</td></tr>` +
+    // Qué nóminas suman lo por pagar: una generada que ya se subió al banco hay que marcarla cargada.
+    (f.porPagarNominas.length ? `<tr class="sub pp"><td colspan="7">Por pagar: ${f.porPagarNominas.map(n => `<a data-abrir-nom="${esc(n.id)}">N° ${n.num}</a> ${n.estado === "generada" ? `<span class="tag wrn">generada</span>` : `<span class="tag neu">cargada el ${esc(fmtISO(n.fechaCarga))}</span>`} ${money(n.total)}`).join(" · ")}${f.porPagarNominas.some(n => n.estado === "generada") ? ` <span class="hint">— si ya la subiste a BancoEstado, márcala como cargada: el banco ya provisionó sus fondos y dejará de restarse.</span>` : ""}</td></tr>` : "") +
     (verCuentas ? f.cuentas.map(x => cuenta(x, f.fuente)).join("") : "")).join("");
   const sin = c.sinFuente.length ? `<tr class="fu"><td><b>Sin fuente asignada</b> <span class="hint">elige la fuente de cada cuenta</span></td><td class="num"><b>${money(c.sinFuente.reduce((a, x) => a + x.disponible, 0))}</b></td><td colspan="5"></td></tr>` + c.sinFuente.map(x => cuenta(x, "")).join("") : "";
   const dif = c.filas.filter(f => f.diferencia).length;
@@ -96,6 +99,7 @@ export function renderSaldos() {
         <td class="num">${conPagado ? money(c.filas.reduce((a, f) => a + f.pagado, 0)) : "—"}</td><td class="num">${conAnt ? signo(c.filas.reduce((a, f) => a + (f.variacion || 0), 0)) : "—"}</td><td class="num">${conAnt ? celdaDiferencia(c.filas.reduce((a, f) => a + (f.diferencia || 0), 0)) : "—"}</td></tr></tfoot></table></div>
     <p class="hint" style="margin-top:8px">${conPagado ? `<b>${c.nominasPagadas} nómina${c.nominasPagadas === 1 ? "" : "s"} o transferencia${c.nominasPagadas === 1 ? "" : "s"}</b> del panel con pago ${periodo === "cuadre" ? `entre el ${esc(fechaHoraTxt(c.desde))} y el ${esc(fechaHoraTxt(s.fecha))}` : periodo === "mes" ? "en el mes, hasta el " + esc(fechaHoraTxt(s.fecha)) : periodo === "anio" ? "en el año, hasta el " + esc(fechaHoraTxt(s.fecha)) : "hasta el " + esc(fechaHoraTxt(s.fecha))}. ` : ""}Pagado: lo que movieron la cuenta las nóminas y transferencias del panel. Una nómina sale completa al cargarla (BancoEstado provisiona los fondos) y sus rechazos vuelven a las 14:00 de su fecha de pago; un cash no cobrado vuelve al devolverse; una transferencia sale a su hora. Diferencia = variación del saldo + pagado entre los dos reportes: si no es cero, entró o salió dinero que el panel no registra.</p>`;
   $("saldosOrden").onchange = () => { prefs.saldosOrden = $("saldosOrden").value; guardarPrefs(); renderSaldos() };
+  box.querySelectorAll("[data-abrir-nom]").forEach(a => a.onclick = () => { abrirNomina(a.dataset.abrirNom); go(4) });
   $("saldosPeriodo").onchange = () => { prefs.saldosPeriodo = $("saldosPeriodo").value; guardarPrefs(); renderSaldos() };
   $("saldosCuentas").onchange = () => { prefs.saldosCuentas = $("saldosCuentas").checked; guardarPrefs(); renderSaldos() };
   box.querySelectorAll("[data-sfu]").forEach(sel => sel.onchange = () => {
