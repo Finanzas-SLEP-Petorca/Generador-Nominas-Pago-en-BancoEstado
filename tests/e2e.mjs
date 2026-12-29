@@ -996,6 +996,30 @@ try {
   await A.click('[data-tema="system"]');
   assert.equal(await A.evaluate(() => document.documentElement.dataset.theme), undefined);
   log("tema claro/oscuro/sistema: cambia, se recuerda al recargar y vuelve al del sistema");
+  // Saldos: se sube el Saldos Consolidados del banco (cuentas inventadas) y se ve por fuente.
+  {
+    const XL = createRequire(import.meta.url)(REPO + "/vendor/xlsx-0.18.5.full.min.js");
+    await A.click('.steps button[data-step="7"]');
+    await esperar(A, () => /Aún no se cargan saldos/.test(document.getElementById("saldosInfo").textContent));
+    const wb = XL.utils.book_new();
+    XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([["", "", "", "", "", "", "", "", "Fecha  - Hora       29/12/2026-17:09"], [], ["Saldos Consolidados"], ["Resumen"],
+      ["Saldo Contable", "", "", "", "$1.600.500"], ["Saldo Disponible", "", "", "", "$1.600.500"], ["Retenciones", "", "", "", "$0"]]), "Resumen");
+    XL.utils.book_append_sheet(wb, XL.utils.aoa_to_sheet([["N° Cuenta", "Alias", "Saldo Disponible", "Saldo Contable", "Retenciones"],
+      ["11100000001", "Cuenta ejemplo SEP", 1000000, 1000000, 0], ["11100000002", "Cuenta ejemplo general", 600000, 600000, 0], ["11100000003", "Cuenta ejemplo mantenimiento", 500, 500, 0]]), "Registros CCT");
+    const xls = { name: "Saldos_Consolidados_ejemplo.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(XL.write(wb, { type: "buffer", bookType: "xlsx" })) };
+    await A.setInputFiles("#fSaldos", xls);
+    await esperar(A, () => /Saldos actualizados al 29\/12\/2026 17:09: 3 cuentas, disponible \$1\.600\.500/.test(document.getElementById("toast").textContent));
+    await esperar(A, () => /Saldos al 29\/12\/2026 17:09/.test(document.getElementById("saldosInfo").textContent));
+    assert.match(await A.textContent("#saldosVista .kpi.hero"), /\$1\.600\.500/);
+    assert.match(await A.textContent("#saldosVista"), /Sin fuente asignada3 cuentas/);
+    await A.selectOption('[data-sfu="11100000001"]', "SEP");
+    await esperar(A, () => [...document.querySelectorAll("#saldosVista tbody tr")].some(tr => /^SEP1 cuenta\$1\.000\.000/.test(tr.textContent)));
+    assert.match(await A.textContent("#saldosVista"), /Sin fuente asignada2 cuentas/);
+    await (await A.$("#p7 .card")).screenshot({ path: AQUI + "saldos.png" });
+    await A.setInputFiles("#fSaldos", xls);                                              // el mismo reporte no se carga dos veces
+    await esperar(A, () => /ya estaban cargados/.test(document.getElementById("toast").textContent));
+    log("saldos: Saldos Consolidados del banco por fuente, con su fecha y hora; asignar la fuente de una cuenta la deja en Configuración");
+  }
   await A.click('.steps button[data-step="4"]');
   const M = await panel(USUARIO, true); await listo(M);
   await M.screenshot({ path: AQUI + "movil_paso1.png", fullPage: false });

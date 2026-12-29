@@ -12,6 +12,7 @@ import * as abonos from "./ui/abonos.js";
 import * as tema from "./ui/tema.js";
 import * as guia from "./ui/guia.js";
 import * as transferencia from "./ui/transferencia.js";
+import * as saldos from "./ui/saldos.js";
 import { activeFuentes, money, nombreDe } from "./formato.js";
 
 // ---------- pantallas ----------
@@ -35,6 +36,7 @@ function go(n) {
   if (n === "4") paso4.renderBit();
   if (n === "5") config.renderConfig();
   if (n === "6") abonos.renderAbonos();
+  if (n === "7") saldos.renderSaldos();
   window.scrollTo({ top: 0 });
 }
 
@@ -51,6 +53,7 @@ function renderAll() {
   if ($("p5").classList.contains("on")) config.renderConfig();
   $("cntAbonos").textContent = abonos.contarAbonos();
   if ($("p6").classList.contains("on")) abonos.renderAbonos();
+  if ($("p7").classList.contains("on")) saldos.renderSaldos();
 }
 // Tarjeta de estado de cada encabezado: próxima nómina y datos en tiempo real.
 function renderEstado() {
@@ -70,7 +73,7 @@ vista.go = go;
 document.querySelectorAll(".steps button[data-step]").forEach(b => b.addEventListener("click", () => go(b.dataset.step)));
 // Configuración abre y cierra, volviendo al paso en que se estaba.
 $("btnConfig").onclick = () => { if ($("p5").classList.contains("on")) go(prefs.lastStep || "1"); else { prefs.lastStep = prefs.step; go(5) } };
-[tema, guia, paso1, paso2, paso3, abonos, paso4, config, transferencia].forEach(m => m.init());
+[tema, guia, paso1, paso2, paso3, abonos, paso4, config, transferencia, saldos].forEach(m => m.init());
 
 let errorMostrado = null;
 alCambiar(() => {
@@ -120,6 +123,6 @@ if (!configurado) {
     $("usuario").title = user.email;
     pantalla("app"); $("cargando").hidden = false;
     suscribir();
-    go(["1", "2", "3", "4", "5", "6"].includes(prefs.step) ? prefs.step : "1");
+    go(["1", "2", "3", "4", "5", "6", "7"].includes(prefs.step) ? prefs.step : "1");
   });
 }

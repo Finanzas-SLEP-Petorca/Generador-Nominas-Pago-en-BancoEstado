@@ -112,6 +112,18 @@ test("una nómina solo nace generada, con el número que reserva el contador", a
   await assertFails(b.commit());
 });
 
+test("saldos: un documento por reporte, firmado por quien lo carga; no se edita ni se borra", async () => {
+  const u = db(USUARIO);
+  const saldo = (extra = {}) => ({ fecha: "2026-12-29T17:09", archivo: "saldos.xlsx", resumen: { disponible: 1, contable: 1, retenciones: 0 }, cuentas: [{ cuenta: "1", alias: "X", disponible: 1, contable: 1, retenciones: 0 }], createdAt: serverTimestamp(), createdBy: USUARIO, ...firma(USUARIO), ...extra });
+  await assertSucceeds(setDoc(doc(u, "pago_saldos/202612291709"), saldo()));
+  await assertSucceeds(getDoc(doc(u, "pago_saldos/202612291709")));
+  await assertFails(setDoc(doc(u, "pago_saldos/202612291709"), saldo({ archivo: "otro.xlsx" })));      // ya existe: no se reescribe
+  await assertFails(deleteDoc(doc(u, "pago_saldos/202612291709")));
+  await assertFails(setDoc(doc(u, "pago_saldos/202612300900"), saldo({ fecha: "2026-12-30T09:00", createdBy: "otro@example.com" })));
+  await assertFails(setDoc(doc(u, "pago_saldos/202612300901"), saldo({ fecha: "2026-12-30T09:01", extra: 1 })));
+  await assertFails(getDoc(doc(db("fuera@example.com"), "pago_saldos/202612291709")));
+});
+
 test("la fuente de una nómina se corrige sola, sin cambiar de estado en el mismo paso", async () => {
   const u = db(USUARIO);
   const num = await generar(u, USUARIO);

@@ -605,4 +605,36 @@ ok("index.html con las versiones de los archivos al día", () => {
   execFileSync(process.execPath, [path.join(raiz, "tests/versionar.mjs"), "--revisar"], { stdio: "pipe" });
 });
 
+// Saldos Consolidados de BancoEstado (cuentas y montos inventados).
+{
+  const Sd = await import(path.join(raiz, "js/saldos.js"));
+  const hojas = {
+    Resumen: [["", "", "", "", "", "", "", "", "Fecha  - Hora       29/12/2026-17:09"], [], ["Saldos Consolidados"], ["Resumen"],
+      ["Saldo Contable", "", "", "", "$1.600.500"], ["Saldo Disponible", "", "", "", "$1.600.500"], ["Retenciones", "", "", "", "$0"]],
+    "Registros CCT": [["N° Cuenta", "Alias", "Saldo Disponible", "Saldo Contable", "Retenciones", "Últimos 4 cheques", "Disponible Línea de Crédito"],
+      ["11100000001", "Subvencion Escolar Preferencial SEP", 1000000, 1000000, 0, "       ", " "],
+      ["11100000002", "Subvencion General", 600000, 600000, 0, "", ""],
+      ["11100000003", "Subvencion de Mantenimiento", 500, 500, 0, "", ""],
+      ["", "", "", "", "", "", ""]]
+  };
+  ok("Saldos Consolidados: fecha y hora del reporte, una fila por cuenta y totales del resumen", () => {
+    const s = Sd.leerSaldos(hojas);
+    assert.equal(s.ok, true); assert.equal(s.fecha, "2026-12-29T17:09");
+    assert.deepEqual(s.cuentas[0], { cuenta: "11100000001", alias: "Subvencion Escolar Preferencial SEP", disponible: 1000000, contable: 1000000, retenciones: 0 });
+    assert.equal(s.cuentas.length, 3); assert.deepEqual(s.resumen, { disponible: 1600500, contable: 1600500, retenciones: 0 }); assert.deepEqual(s.avisos, []);
+    assert.equal(Sd.idSaldo(s.fecha), "202612291709");
+    // Montos en texto también se leen; un resumen que no cuadra se avisa.
+    const otro = Sd.leerSaldos({ ...hojas, "Registros CCT": hojas["Registros CCT"].map((f, i) => i === 1 ? [f[0], f[1], "$1,000,000", "$1,000,000", "$0"] : f), Resumen: hojas.Resumen.map(f => f[0] === "Saldo Disponible" ? ["Saldo Disponible", "", "", "", "$9"] : f) });
+    assert.equal(otro.cuentas[0].disponible, 1000000); assert.match(otro.avisos[0], /no cuadra/);
+    assert.match(Sd.leerSaldos({ Hoja1: [["otra cosa"]] }).error, /Saldos Consolidados/);
+  });
+  ok("saldos por fuente: según las cuentas de Configuración; las que no tienen fuente quedan aparte", () => {
+    const s = Sd.leerSaldos(hojas);
+    const g = Sd.saldosPorFuente(s, [{ cuenta: "111-00000001", nombre: "SEP", fuente: "SEP" }, { cuenta: "11100000003", fuente: "GENERAL" }, { cuenta: "11100000002", fuente: "" }]);
+    assert.deepEqual(g.fuentes.map(f => [f.fuente, f.cuentas.length, f.disponible]), [["SEP", 1, 1000000], ["GENERAL", 1, 500]]);
+    assert.deepEqual(g.sinFuente.map(x => x.cuenta), ["11100000002"]);
+    assert.deepEqual(g.total, { disponible: 1600500, contable: 1600500, retenciones: 0 });
+  });
+}
+
 console.log(`\n${pruebas} pruebas OK`);

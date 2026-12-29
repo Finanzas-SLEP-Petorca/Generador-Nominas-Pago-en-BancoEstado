@@ -163,6 +163,8 @@ tr.clickable{cursor:pointer}
 td.c,th.c{width:34px;text-align:center;padding-right:4px}
 tr.off td{opacity:.45}
 tr.off td.c{opacity:1}
+table.saldos tr.sub td{padding-top:5px;padding-bottom:5px;font-size:12.5px;border-bottom-style:dashed}
+table.saldos tfoot td{border-top:2px solid var(--line-2);border-bottom:0}
 td select.inl{padding:4px 8px;font-size:13px;width:auto;background:var(--surface-2)}
 td input.inl{padding:4px 8px;font-size:13px;width:190px;background:var(--surface-2)}
 .ftab{font-variant-numeric:tabular-nums}

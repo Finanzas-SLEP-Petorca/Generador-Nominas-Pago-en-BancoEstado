@@ -8,17 +8,17 @@ import { S, checkProv, checkAbono, money, fmtRut, fmtISO, todayISO, normDc, esCo
 
 const { doc, collection, onSnapshot, query, where, runTransaction, writeBatch, serverTimestamp, Timestamp, getDoc, deleteDoc } = fs;
 
-const C = { config: "pago_config", prov: "pago_proveedores", docs: "pago_documentos", abonos: "pago_abonos", nom: "pago_nominas", hist: "pago_historial" };
+const C = { config: "pago_config", prov: "pago_proveedores", docs: "pago_documentos", abonos: "pago_abonos", nom: "pago_nominas", hist: "pago_historial", saldos: "pago_saldos" };
 const refGeneral = () => doc(db, C.config, "general");
 const refContador = () => doc(db, C.config, "contador");
 
 // ---------- estado compartido ----------
 export const st = {
   email: "", admin: false,
-  maestro: {}, docs: [], nominas: [], abonos: [], abonosError: null,
+  maestro: {}, docs: [], nominas: [], abonos: [], abonosError: null, saldos: [], saldosError: null,
   config: { fuentes: [...FUENTES_DEFECTO], emailDefecto: EMAIL_DEFECTO, feriados: [], prefijoArchivo: PREFIJO_DEFECTO, cuentas: [] },
   contadorExiste: false, nextNum: 1,
-  listo: { prov: false, docs: false, nom: false, general: false, contador: false, abonos: false },
+  listo: { prov: false, docs: false, nom: false, general: false, contador: false, abonos: false, saldos: false },
   error: null
 };
 const oyentes = new Set();
@@ -65,6 +65,11 @@ export function suscribir() {
   bajas.push(onSnapshot(collection(db, C.abonos), qs => {
     st.abonos = qs.docs.map(s => ({ ...datos(s), id: s.id })); st.abonosError = null; st.listo.abonos = true; avisar();
   }, e => { st.abonos = []; st.abonosError = e; st.listo.abonos = true; avisar() }));
+  // Saldos de BancoEstado (una entrada por reporte cargado, la más nueva primero). Igual que los
+  // abonos: si las reglas aún no los permiten, el resto del panel sigue funcionando.
+  bajas.push(onSnapshot(collection(db, C.saldos), qs => {
+    st.saldos = qs.docs.map(s => ({ ...datos(s), id: s.id })).sort((a, b) => S(b.fecha).localeCompare(S(a.fecha))); st.saldosError = null; st.listo.saldos = true; avisar();
+  }, e => { st.saldos = []; st.saldosError = e; st.listo.saldos = true; avisar() }));
   bajas.push(onSnapshot(collection(db, C.nom), qs => {
     st.nominas = qs.docs.map(s => ({ ...datos(s), id: s.id })).sort((a, b) => a.num - b.num); st.listo.nom = true; avisar();
   }, err));
@@ -87,7 +92,7 @@ export function suscribir() {
 export function desuscribir() {
   bajas.forEach(f => f()); bajas = [];
   Object.keys(st.listo).forEach(k => st.listo[k] = false);
-  st.maestro = {}; st.docs = []; st.nominas = []; st.abonos = []; st.abonosError = null; st.error = null;
+  st.maestro = {}; st.docs = []; st.nominas = []; st.abonos = []; st.abonosError = null; st.saldos = []; st.saldosError = null; st.error = null;
 }
 
 // Historial de una referencia ("nomina:12", "proveedor:761234560").
@@ -631,6 +636,19 @@ export const completarFolios = (id, plan) => runTransaction(db, async tx => {
     plan.pagos.map(x => `${fmtRut(x.rut)} ${money(x.monto)} → ${x.docs.map(d => d.ndoc).join(", ")}`).join("; "), null, { pagos: plan.pagos.length, documentos: ids.length }));
   return { pagos: plan.pagos.length, documentos: ids.length };
 });
+
+// Saldos Consolidados de BancoEstado: cada reporte se guarda una vez (id = su fecha y hora) y
+// queda en el historial. s: lectura de leerSaldos().
+export async function guardarSaldos(s, archivo) {
+  const id = s.fecha.replace(/\D/g, "");
+  const ref = doc(db, C.saldos, id);
+  if ((await getDoc(ref)).exists()) throw new Conflicto("Ese reporte de saldos ya estaba cargado (misma fecha y hora).");
+  const b = writeBatch(db);
+  b.set(ref, { fecha: s.fecha, archivo: S(archivo), resumen: { ...s.resumen }, cuentas: s.cuentas.map(c => ({ ...c })), createdAt: serverTimestamp(), createdBy: st.email, ...f() });
+  b.set(refHist(), hist("actualizar saldos", "saldos:" + id, `Saldos Consolidados de BancoEstado al ${fmtISO(s.fecha.slice(0, 10))} ${s.fecha.slice(11)}: ${s.cuentas.length} cuentas, disponible ${money(s.resumen.disponible)}${archivo ? ". Archivo " + archivo : ""}`, null, { cuentas: s.cuentas.length, disponible: s.resumen.disponible }));
+  await b.commit();
+  return id;
+}
 
 // Datos de la transferencia que se pueden corregir después de registrarla.
 const CAMPOS_TEF = { operacion: "N° de transferencia", idTef: "ID TEF", horaTef: "hora", concepto: "concepto", mensaje: "mensaje", preparo: "preparó", autorizo: "autorizó", obs: "observación" };

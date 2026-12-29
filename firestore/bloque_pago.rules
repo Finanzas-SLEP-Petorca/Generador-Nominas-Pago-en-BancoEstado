@@ -147,6 +147,20 @@
       allow delete: if false;
     }
 
+    // --- Saldos Consolidados de BancoEstado: un documento por reporte cargado,
+    //     que no se edita ni se borra (id = fecha y hora del reporte) ---
+    match /pago_saldos/{saldoId} {
+      allow read: if pAllowed();
+      allow create: if pAllowed() && pFirmado()
+        && request.resource.data.keys().hasOnly(
+             ['fecha', 'archivo', 'resumen', 'cuentas', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && request.resource.data.fecha is string
+        && request.resource.data.cuentas is list
+        && request.resource.data.resumen is map
+        && request.resource.data.createdBy == pEmail();
+      allow update, delete: if false;
+    }
+
     // --- Historial de acciones: solo se agrega ---
     match /pago_historial/{entradaId} {
       allow read: if pAllowed();

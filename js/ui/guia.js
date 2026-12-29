@@ -91,6 +91,13 @@ const SECCIONES = [
     </ul>`
   },
   {
+    id: "p7", titulo: "Saldos", html: `
+    <ol>
+      <li>En BancoEstado descarga <b>Saldos Consolidados</b> en Excel.</li>
+      <li>En la pestaña <b>Saldos</b>, súbelo con <b>Actualizar saldos (Excel)</b>. Queda guardado con la <b>fecha y hora del reporte</b> y todo el equipo ve el último.</li>
+      <li>Los saldos se muestran <b>por fuente de financiamiento</b>, sumando las cuentas de cada una. Una cuenta que aún no tiene fuente aparece en <b>Sin fuente asignada</b>: elige su fuente en la lista y queda guardada en Configuración (cuentas de origen).</li>
+    </ol>`
+  }, {
     id: "p5", titulo: "Configuración", html: `
     <ul>
       <li><b>Prefijo del archivo:</b> <code>AAAAMMDD</code> se reemplaza por la fecha del día.</li>
