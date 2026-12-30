@@ -106,14 +106,22 @@ export const nominasPagadasEntre = (nominas, desde, hasta) => nominas.filter(n =
 
 // Pagado neto por fuente en (desde, hasta]: lo provisionado al cargar (el total de sus pagos),
 // menos los rechazos devueltos al procesarla y los cash no cobrados devueltos.
-export function pagadoPorFuente(nominas, desde, hasta) {
-  const m = new Map(), suma = (f, v) => { if (v) m.set(f, (m.get(f) || 0) + v) };
+// Lo que movió cada nómina en (desde, hasta), neto: [{ n, monto }] (solo las que movieron algo).
+export function movimientosPanel(nominas, desde, hasta) {
+  const out = [];
   nominas.forEach(n => {
     if (n.estado !== "cargada") return;
-    if (dentro(momentoSalida(n), desde, hasta)) suma(n.fuente, n.pagos.reduce((a, p) => a + p.monto, 0));
-    if (dentro(momentoProceso(n), desde, hasta)) suma(n.fuente, -n.pagos.filter(p => p.estado === "rechazado").reduce((a, p) => a + p.monto, 0));
-    n.pagos.forEach(p => { if (p.cobro === "devuelto" && dentro(S(p.cobroFecha).slice(0, 10) + "T00:00", desde, hasta)) suma(n.fuente, -p.monto) });
+    let v = 0;
+    if (dentro(momentoSalida(n), desde, hasta)) v += n.pagos.reduce((a, p) => a + p.monto, 0);
+    if (dentro(momentoProceso(n), desde, hasta)) v -= n.pagos.filter(p => p.estado === "rechazado").reduce((a, p) => a + p.monto, 0);
+    n.pagos.forEach(p => { if (p.cobro === "devuelto" && dentro(S(p.cobroFecha).slice(0, 10) + "T00:00", desde, hasta)) v -= p.monto });
+    if (v) out.push({ n, monto: v });
   });
+  return out;
+}
+export function pagadoPorFuente(nominas, desde, hasta) {
+  const m = new Map();
+  movimientosPanel(nominas, desde, hasta).forEach(({ n, monto }) => m.set(n.fuente, (m.get(n.fuente) || 0) + monto));
   return m;
 }
 
@@ -145,13 +153,18 @@ export function cuadreSaldos(actual, anterior, nominas, cuentasConfig = [], peri
   const g = saldosPorFuente(actual, cuentasConfig), ga = cuadre && anterior ? saldosPorFuente(anterior, cuentasConfig) : null;
   const pagadas = desde === null ? [] : nominasPagadasEntre(nominas, desde, actual.fecha);
   const pag = desde === null ? new Map() : pagadoPorFuente(nominas, desde, actual.fecha), xp = porPagarPorFuente(nominas, actual.fecha);
-  const xpN = nominasPorPagar(nominas, actual.fecha);
+  const xpN = nominasPorPagar(nominas, actual.fecha), movs = desde === null ? [] : movimientosPanel(nominas, desde, actual.fecha);
+  const resumenN = n => ({ id: n.id, num: n.num, tipo: tipoDe(n), estado: n.estado, total: n.total, fechaCarga: S(n.fechaCarga), fechaPago: S(n.fechaPago), operacion: S(n.operacion) });
   const fila = f => {
     const a = ga ? ga.fuentes.find(x => x.fuente === f.fuente) : null;
     const anteriorD = ga ? (a ? a.disponible : 0) : null, pagado = pag.get(f.fuente) || 0;
     const variacion = anteriorD === null ? null : f.disponible - anteriorD;
     return { ...f, anterior: anteriorD, variacion, pagado, diferencia: variacion === null ? null : variacion + pagado, porPagar: xp.get(f.fuente) || 0, libre: f.disponible - (xp.get(f.fuente) || 0),
-      porPagarNominas: xpN.filter(n => n.fuente === f.fuente).sort((a, b) => a.num - b.num).map(n => ({ id: n.id, num: n.num, estado: n.estado, total: n.total, fechaCarga: S(n.fechaCarga), operacion: S(n.operacion) })) };
+      porPagarNominas: xpN.filter(n => n.fuente === f.fuente).sort((a, b) => a.num - b.num).map(resumenN),
+      // Nóminas generadas (no marcadas cargadas) de la fuente: si ya se subieron, el banco ya las descontó.
+      generadas: xpN.filter(n => n.fuente === f.fuente && n.estado === "generada").sort((a, b) => a.num - b.num).map(resumenN),
+      // Qué nóminas suman lo pagado en el período, con lo que movió cada una.
+      pagadoNominas: movs.filter(x => x.n.fuente === f.fuente).sort((a, b) => a.n.num - b.n.num).map(x => ({ ...resumenN(x.n), monto: x.monto })) };
   };
   const filas = g.fuentes.map(fila);
   // Fuentes con pagos o por pagar en el panel pero sin cuenta asignada: también se muestran.

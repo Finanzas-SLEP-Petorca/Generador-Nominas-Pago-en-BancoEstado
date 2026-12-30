@@ -96,10 +96,11 @@ const SECCIONES = [
       <li>En BancoEstado descarga <b>Saldos Consolidados</b> en Excel.</li>
       <li>En la pestaña <b>Saldos</b>, súbelo con <b>Actualizar saldos (Excel)</b>. Queda guardado con la <b>fecha y hora del reporte</b> y todo el equipo ve el último.</li>
       <li>Los saldos se muestran <b>por fuente de financiamiento</b>, sumando las cuentas de cada una. Una cuenta que aún no tiene fuente aparece en <b>Sin fuente asignada</b>: elige su fuente en la lista y queda guardada en Configuración (cuentas de origen).</li>
-      <li>Si te equivocaste de fuente, marca <b>Ver cuentas y cambiar su fuente</b>: cada cuenta trae su lista para corregirla. Puedes <b>ordenar</b> por saldo, saldo libre, diferencia o fuente.</li>
-      <li><b>Cuadre con la bitácora:</b> por cada fuente ves lo <b>por pagar</b> (nóminas generadas que aún no subes al banco) y el <b>saldo libre</b>. Una nómina ya cargada no se resta: BancoEstado provisiona sus fondos al cargarla ("PROVISION FONDOS" en la cartola), así que el saldo disponible ya la descuenta; sus rechazos vuelven a la cuenta el día de pago. Desde el segundo reporte, también lo <b>pagado en el panel</b> entre los dos reportes, la <b>variación del saldo</b> y la <b>diferencia</b>: si no es cero, entró o salió dinero que el panel no registra (ingresos, pagos o cargos hechos fuera del panel).</li>
-      <li>En <b>Pagado</b> eliges el período: <b>Entre reportes</b> es el cuadre (solo cuenta lo pagado entre los dos últimos reportes, así que si no se pagó nada en ese lapso sale vacío); <b>En el mes</b>, <b>En el año</b> o <b>Todo</b> muestran el total pagado en el panel. Bajo la tabla dice cuántas nóminas entraron en la suma.</li>
-      <li>En la <b>Bitácora</b> aparece el saldo libre de cada fuente (un clic filtra por esa fuente), y en una nómina por pagar, el saldo de su fuente y si alcanza.</li>
+      <li>Si te equivocaste de fuente, marca <b>Ver detalle</b>: cada cuenta trae su lista para corregirla. Puedes <b>ordenar</b> por saldo, por otros movimientos o por fuente.</li>
+      <li><b>Comparar con el reporte anterior:</b> desde el segundo reporte, cada fuente se lee como <b>saldo anterior − pagado en el panel ± otros movimientos = saldo actual</b>. Una nómina descuenta el saldo el día en que la cargas en BancoEstado (el banco provisiona sus fondos) y sus rechazos vuelven el día de pago. <b>Otros movimientos</b> es lo que entró o salió sin pasar por el panel: ingresos, pagos o cargos hechos fuera, o una nómina sin marcar cargada o con otra fecha de carga. Con <b>Ver detalle</b> ves qué nóminas suman lo pagado.</li>
+      <li>Las nóminas <b>generadas sin marcar como cargadas</b> aparecen en un aviso: si ya las subiste al banco, márcalas cargadas con su fecha de carga (el banco ya descontó sus fondos).</li>
+      <li>En <b>Ver</b> también puedes elegir lo <b>pagado en el mes</b>, <b>en el año</b> o <b>todo</b>, por fuente.</li>
+      <li>En la <b>Bitácora</b> aparece el saldo disponible de cada fuente (un clic filtra por esa fuente), y en una nómina generada, cuánto quedaría al cargarla.</li>
     </ol>`
   }, {
     id: "p5", titulo: "Configuración", html: `
